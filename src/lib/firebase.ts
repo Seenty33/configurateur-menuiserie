@@ -1,59 +1,64 @@
 import type { Config } from '../model/types';
+import { makeReference, type Contact } from '../model/project';
+import { firebaseConfig, firebaseEnabled, useEmulator } from './firebase-config';
 
-export interface Contact {
-  name: string;
-  email: string;
-  phone: string;
-  city: string;
-  message: string;
-}
-
-const env = import.meta.env;
-export const firebaseEnabled = Boolean(env.VITE_FIREBASE_API_KEY && env.VITE_FIREBASE_PROJECT_ID);
+export type { Contact };
+export { firebaseEnabled };
 
 /** Chargement paresseux du SDK Firebase : il n'alourdit pas le premier affichage. */
-async function services() {
-  const [{ initializeApp, getApps }, { getAuth, signInAnonymously }, { getFirestore }] = await Promise.all([
-    import('firebase/app'),
-    import('firebase/auth'),
-    import('firebase/firestore'),
-  ]);
-  const app =
-    getApps()[0] ??
-    initializeApp({
-      apiKey: env.VITE_FIREBASE_API_KEY,
-      authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
-      projectId: env.VITE_FIREBASE_PROJECT_ID,
-      storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
-      messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-      appId: env.VITE_FIREBASE_APP_ID,
-    });
-  const auth = getAuth(app);
-  if (!auth.currentUser) await signInAnonymously(auth);
-  return { db: getFirestore(app), uid: auth.currentUser!.uid };
+let cached: Promise<{
+  app: import('firebase/app').FirebaseApp;
+  auth: import('firebase/auth').Auth;
+  db: import('firebase/firestore').Firestore;
+}> | null = null;
+
+export function services() {
+  cached ??= (async () => {
+    const [{ initializeApp }, authMod, fsMod] = await Promise.all([
+      import('firebase/app'),
+      import('firebase/auth'),
+      import('firebase/firestore'),
+    ]);
+    const app = initializeApp(firebaseConfig);
+    const auth = authMod.getAuth(app);
+    const db = fsMod.getFirestore(app);
+    if (useEmulator) {
+      authMod.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+      fsMod.connectFirestoreEmulator(db, '127.0.0.1', 8080);
+    }
+    await auth.authStateReady();
+    return { app, auth, db };
+  })();
+  return cached;
 }
 
-/** Envoie le projet à l'atelier. Retourne l'identifiant du projet. */
-export async function submitProject(config: Config, contact: Contact): Promise<{ id: string; remote: boolean }> {
+/** Envoie le projet à l'atelier. Retourne la référence du projet. */
+export async function submitProject(config: Config, contact: Contact): Promise<{ id: string; reference: string; remote: boolean }> {
+  const reference = makeReference();
   if (!firebaseEnabled) {
-    const id = `local-${Date.now().toString(36)}`;
     try {
       const all = JSON.parse(localStorage.getItem('configurateur:envois') ?? '[]');
-      all.push({ id, config, contact, createdAt: new Date().toISOString() });
+      all.push({ reference, config, contact, createdAt: new Date().toISOString() });
       localStorage.setItem('configurateur:envois', JSON.stringify(all));
     } catch {
       /* stockage indisponible */
     }
-    return { id, remote: false };
+    return { id: reference, reference, remote: false };
   }
-  const { db, uid } = await services();
-  const { addDoc, collection, serverTimestamp } = await import('firebase/firestore');
+  const { auth, db } = await services();
+  const { signInAnonymously } = await import('firebase/auth');
+  const { addDoc, collection, serverTimestamp, Timestamp } = await import('firebase/firestore');
+  // Un visiteur reste anonyme ; un compte atelier connecté dans le même navigateur est réutilisé.
+  if (!auth.currentUser) await signInAnonymously(auth);
   const ref = await addDoc(collection(db, 'configurations'), {
-    ownerUid: uid,
+    ownerUid: auth.currentUser!.uid,
+    reference,
     status: 'nouveau',
     config,
     contact,
+    history: [{ status: 'nouveau', at: Timestamp.now(), by: 'client' }],
     createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
   });
-  return { id: ref.id, remote: true };
+  return { id: ref.id, reference, remote: true };
 }

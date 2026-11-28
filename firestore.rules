@@ -1,11 +1,63 @@
 rules_version = '2';
+
+// Règles de sécurité Firestore.
+//  - Clients (connexion anonyme) : créent leur propre projet, et peuvent seulement le relire.
+//  - Atelier (comptes listés dans /admins) : lisent et suivent tous les projets.
+//  - Tout le reste est refusé.
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Les clients (auth anonyme) peuvent créer et relire leurs propres projets.
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isText(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    // Projet envoyé par un client : contenu strictement contrôlé.
+    function validNewProject(d) {
+      return d.keys().hasOnly(['ownerUid', 'reference', 'status', 'config', 'contact', 'history', 'createdAt', 'updatedAt'])
+        && d.ownerUid == request.auth.uid
+        && d.status == 'nouveau'
+        && isText(d.reference, 32)
+        && d.createdAt == request.time
+        && d.updatedAt == request.time
+        && d.config is map
+        && d.config.columns is list && d.config.columns.size() <= 30
+        && d.contact is map
+        && d.contact.keys().hasOnly(['name', 'email', 'phone', 'city', 'message'])
+        && isText(d.contact.name, 120) && d.contact.name.size() > 0
+        && isText(d.contact.email, 200) && d.contact.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$')
+        && isText(d.contact.phone, 40)
+        && isText(d.contact.city, 120)
+        && isText(d.contact.message, 3000)
+        && d.history is list && d.history.size() == 1;
+    }
+
     match /configurations/{id} {
-      allow create: if request.auth != null && request.resource.data.ownerUid == request.auth.uid;
-      allow read, update: if request.auth != null && resource.data.ownerUid == request.auth.uid;
-      allow delete: if false;
+      allow read: if isAdmin() || (signedIn() && resource.data.ownerUid == request.auth.uid);
+      allow create: if signedIn() && validNewProject(request.resource.data);
+      // L'atelier fait évoluer le projet mais ne réécrit jamais la demande du client.
+      allow update: if isAdmin()
+        && !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['ownerUid', 'reference', 'config', 'contact', 'createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // Comptes atelier : créés à la main dans la console Firebase.
+    match /admins/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Tarifs et paramètres de l'atelier.
+    match /settings/{doc} {
+      allow read, write: if isAdmin();
     }
   }
 }

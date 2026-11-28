@@ -45,13 +45,50 @@ worker/index.ts     Worker Cloudflare : site statique + routes /api/*
 
 Les règles de construction (épaisseurs, jeux, coulisses, retrait des tiroirs intérieurs, rainure de fond…) sont des constantes en tête de `geometry.ts` et `catalog.ts`, à ajuster selon tes méthodes d'atelier.
 
-## Firebase (développement)
+## Espace atelier (`/atelier`)
 
-1. Créer un projet Firebase, activer **Firestore** et l'**authentification anonyme**.
-2. Copier `.env.example` en `.env.local` et y mettre la configuration SDK web.
-3. Déployer les règles de sécurité `firestore.rules`.
+Back-office réservé à l'atelier, à l'adresse `https://<votre-site>/atelier` (non référencé par les moteurs de recherche).
 
-Les projets envoyés sont stockés dans la collection `configurations` (`config`, `contact`, `status`, `createdAt`). Sans configuration Firebase, l'application tourne en mode démo et stocke les envois dans le navigateur.
+- **Projets** : liste en temps réel, filtres par statut, recherche (référence, client, ville).
+- **Fiche projet** :
+  - *Synthèse* : coordonnées du client, message, configuration détaillée, vue 3D.
+  - *Fabrication* : contrôles de fabrication, fiche de débit, quincaillerie, export CSV, impression A4.
+  - *Devis* : calcul automatique à partir des tarifs, lignes modifiables, remise, TVA, acompte, impression ou PDF.
+  - *Suivi* : historique des statuts et notes internes.
+- **Cycle de vie** : Nouveau → En étude → Devis envoyé → Accepté → En fabrication → Terminé (ou Refusé / Annulé). Le passage à « Devis envoyé » exige un devis enregistré.
+- **Tarifs** : prix au m² par finition, quincaillerie, main-d'œuvre, pose, TVA, acompte, en-tête de l'entreprise.
+
+## Firebase
+
+- **Authentication** : *Anonyme* pour les clients, *E-mail/Mot de passe* pour l'atelier.
+- **Firestore** :
+  - `configurations` : projets ;
+  - `admins/{uid}` : comptes atelier ;
+  - `settings/tarifs` : tarifs.
+- **Règles** (`firestore.rules`) :
+  - un client crée son propre projet, dont le contenu est contrôlé, et ne peut que le relire ;
+  - seul un compte présent dans `admins` lit et fait évoluer les projets ;
+  - l'atelier ne peut pas réécrire la demande du client.
+- **Configuration web** : dans `src/lib/firebase-config.ts`. Ces valeurs sont publiques par nature : la sécurité repose sur les règles.
+
+### Mise en place
+
+1. Console Firebase : créer le projet, activer Authentication (fournisseurs *Anonyme* et *E-mail/Mot de passe*) et Firestore.
+2. Ajouter une application Web et reporter sa configuration dans `src/lib/firebase-config.ts`.
+3. Authentication → Paramètres → **Domaines autorisés** : ajouter le domaine du site (`….workers.dev` ou votre domaine).
+4. Firestore → **Règles** : coller le contenu de `firestore.rules`, puis Publier (ou `npx firebase login` puis `npm run firebase:rules`, après avoir mis l'identifiant du projet dans `.firebaserc`).
+5. Authentication → Utilisateurs → **Ajouter un utilisateur** (votre e-mail et un mot de passe), puis copier son UID.
+6. Firestore → créer la collection `admins` avec un document dont l'ID est cet UID (un champ `role` = `atelier`).
+
+### Tests
+
+```bash
+npm test             # moteur de cotes, devis, garde-fous IA
+npm run test:rules   # règles Firestore sur l'émulateur (Java requis)
+npm run emulators    # émulateurs Auth + Firestore pour développer sans toucher au vrai projet
+```
+
+Avec les émulateurs, lancer l'interface avec `VITE_FIREBASE_EMULATOR=true VITE_FIREBASE_API_KEY=demo VITE_FIREBASE_PROJECT_ID=demo-configurateur npm run dev`.
 
 ## Rendu photoréaliste par IA
 
@@ -111,7 +148,9 @@ Les variables non secrètes sont dans `[vars]` de `wrangler.toml`, qui fait foi 
 ## Feuille de route
 
 - [ ] Fiche de débit atelier : validation des règles avec l'atelier, export PDF, sens du fil, chants à plaquer, optimisation de calepinage.
-- [ ] Back-office atelier : liste des projets reçus, statut, ouverture de la config en 3D.
+- [x] Back-office atelier : projets, statuts, devis, fiche de débit imprimable, tarifs.
+- [ ] Notifications e-mail (nouveau projet pour l'atelier, devis pour le client).
+- [ ] Espace client : suivi de son projet et acceptation du devis en ligne.
 - [ ] Chiffrage automatique (prix au m² par matière + quincaillerie + main-d'œuvre).
 - [ ] Niches non rectangulaires : sous-pente, angle, poteau, plinthe murale.
 - [ ] Portes coulissantes, éclairage LED, accessoires (porte-pantalons, range-chaussures, miroir).

@@ -315,7 +315,7 @@ export function StepRecap() {
     setState({ status: 'sending' });
     try {
       const r = await submitProject(config, contact);
-      setState({ status: 'ok', info: r.remote ? `Référence ${r.id}` : `Mode démo : enregistré localement (${r.id})` });
+      setState({ status: 'ok', info: r.remote ? `Votre référence : ${r.reference}.` : `Mode démo : enregistré localement (${r.reference}).` });
     } catch (err) {
       setState({ status: 'error', info: err instanceof Error ? err.message : String(err) });
     }

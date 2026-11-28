@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { useStore, type Step } from './store';
+import { Icon } from './components/icons';
 import { StepAgencement, StepEspace, StepFinitions, StepRecap } from './components/Steps';
 
 const Scene = lazy(() => import('./three/Scene').then((m) => ({ default: m.Scene })));
@@ -43,20 +44,23 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <img src="/favicon.svg" alt="" width={28} height={28} />
-          <span>Atelier <b>sur mesure</b></span>
+          <svg className="mark" width="22" height="22" viewBox="0 0 32 32" aria-hidden>
+            <rect width="32" height="32" rx="8" fill="currentColor" />
+            <path d="M10 8v16M16 8v16M22 8v16M16 16h6" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+          <span>Atelier sur mesure</span>
         </div>
-        <nav className="stepper" aria-label="Étapes">
+        <nav className="steps" aria-label="Étapes">
           {STEPS.map((s, i) => (
             <button key={s.id} className={`${s.id === step ? 'on' : ''} ${i < idx ? 'done' : ''}`} onClick={() => setStep(s.id)} aria-current={s.id === step ? 'step' : undefined}>
-              <span className="num">{i + 1}</span>
+              <span className="num">{String(i + 1).padStart(2, '0')}</span>
               <span className="lbl">{s.label}</span>
             </button>
           ))}
         </nav>
         <div className="history">
-          <button onClick={undo} disabled={!canUndo} title="Annuler (Ctrl+Z)" aria-label="Annuler">↶</button>
-          <button onClick={redo} disabled={!canRedo} title="Rétablir (Ctrl+Maj+Z)" aria-label="Rétablir">↷</button>
+          <button onClick={undo} disabled={!canUndo} title="Annuler (Ctrl+Z)" aria-label="Annuler"><Icon name="undo" /></button>
+          <button onClick={redo} disabled={!canRedo} title="Rétablir (Ctrl+Maj+Z)" aria-label="Rétablir"><Icon name="redo" /></button>
         </div>
       </header>
 
@@ -69,13 +73,15 @@ export default function App() {
             <div className="segmented compact">
               {(['fermees', 'ouvertes', 'masquees'] as const).map((v) => (
                 <button key={v} className={doorView === v ? 'on' : ''} onClick={() => setDoorView(v)}>
-                  {v === 'fermees' ? 'Portes fermées' : v === 'ouvertes' ? 'Ouvertes' : 'Sans portes'}
+                  {v === 'fermees' ? 'Fermé' : v === 'ouvertes' ? 'Ouvert' : 'Sans portes'}
                 </button>
               ))}
             </div>
-            <button className={`toggle ${showDims ? 'on' : ''}`} onClick={toggleDims}>Cotes</button>
+            <button className={`toggle ${showDims ? 'on' : ''}`} onClick={toggleDims} aria-pressed={showDims}>
+              <Icon name="ruler" size={16} /> Cotes
+            </button>
           </div>
-          <p className="view-help">Glisser pour tourner · Molette / pincer pour zoomer · Clic sur un élément pour le modifier</p>
+          <p className="view-help">Glisser pour tourner · Molette pour zoomer · Cliquer pour modifier</p>
         </section>
 
         <aside className="panel">
@@ -86,8 +92,8 @@ export default function App() {
             {step === 'recap' && <StepRecap />}
           </div>
           <footer className="panel-nav">
-            <button className="btn ghost" disabled={idx === 0} onClick={() => setStep(STEPS[idx - 1].id)}>Précédent</button>
-            {idx < STEPS.length - 1 && <button className="btn" onClick={() => setStep(STEPS[idx + 1].id)}>Suivant : {STEPS[idx + 1].label}</button>}
+            <button className="btn ghost" disabled={idx === 0} onClick={() => setStep(STEPS[idx - 1].id)}><Icon name="left" size={16} /> Retour</button>
+            {idx < STEPS.length - 1 && <button className="btn" onClick={() => setStep(STEPS[idx + 1].id)}>{STEPS[idx + 1].label} <Icon name="right" size={16} /></button>}
           </footer>
         </aside>
       </main>

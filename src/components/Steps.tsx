@@ -8,6 +8,7 @@ import { buildCutList, cutListToCsv } from '../model/cutlist';
 import { firebaseEnabled, submitProject, type Contact } from '../lib/firebase';
 import { Count, MmInput, Segmented } from './fields';
 import { Elevation } from './Elevation';
+import { Icon, type IconName } from './icons';
 
 /* ---------------------------------------------------------------- Espace */
 
@@ -62,12 +63,12 @@ export function StepEspace() {
 
 /* ------------------------------------------------------------ Agencement */
 
-const KIND_ICONS: Record<ZoneKind, string> = { etageres: '☰', penderie: '⌒', tiroirs: '▤', vide: '□' };
+const KIND_ICONS: Record<ZoneKind, IconName> = { etageres: 'shelves', penderie: 'hanging', tiroirs: 'drawers', vide: 'empty' };
 
 const DOOR_OPTIONS: { value: DoorKind; label: string }[] = [
   { value: 'aucune', label: 'Ouvert' },
-  { value: 'gauche', label: 'Porte ◧' },
-  { value: 'droite', label: 'Porte ◨' },
+  { value: 'gauche', label: 'Porte G.' },
+  { value: 'droite', label: 'Porte D.' },
   { value: 'double', label: 'Double' },
 ];
 
@@ -106,17 +107,18 @@ export function StepAgencement() {
         <header className="row between">
           <h3>Colonne {ci + 1}</h3>
           <div className="icon-actions">
-            <button title="Déplacer à gauche" disabled={ci === 0} onClick={() => st.moveColumn(ci, -1)}>←</button>
-            <button title="Déplacer à droite" disabled={ci === config.columns.length - 1} onClick={() => st.moveColumn(ci, 1)}>→</button>
-            <button title="Dupliquer" onClick={() => st.duplicateColumn(ci)}>⧉</button>
-            <button title="Supprimer" disabled={config.columns.length <= 1} onClick={() => st.removeColumn(ci)}>✕</button>
+            <button title="Déplacer à gauche" aria-label="Déplacer à gauche" disabled={ci === 0} onClick={() => st.moveColumn(ci, -1)}><Icon name="left" /></button>
+            <button title="Déplacer à droite" aria-label="Déplacer à droite" disabled={ci === config.columns.length - 1} onClick={() => st.moveColumn(ci, 1)}><Icon name="right" /></button>
+            <button title="Dupliquer" aria-label="Dupliquer" onClick={() => st.duplicateColumn(ci)}><Icon name="copy" /></button>
+            <button title="Supprimer" aria-label="Supprimer la colonne" disabled={config.columns.length <= 1} onClick={() => st.removeColumn(ci)}><Icon name="trash" /></button>
           </div>
         </header>
 
         <div className="row">
           <MmInput label="Largeur intérieure" value={col.width} min={LIMITS.columnWidth.min} max={LIMITS.columnWidth.max} onChange={(v) => st.updateColumn(ci, { width: v, locked: true })} />
           <button className={`lock ${col.locked ? 'on' : ''}`} onClick={() => st.updateColumn(ci, { locked: !col.locked })} title={col.locked ? 'Largeur fixée — cliquer pour répartir automatiquement' : 'Largeur répartie automatiquement'}>
-            {col.locked ? '🔒 Fixée' : '↔ Auto'}
+            <Icon name={col.locked ? 'lock' : 'unlock'} size={16} />
+            {col.locked ? 'Fixée' : 'Auto'}
           </button>
         </div>
 
@@ -142,7 +144,7 @@ export function StepAgencement() {
       <section className="card">
         <header className="row between">
           <h3>Zones <small>(du haut vers le bas)</small></h3>
-          <button className="btn small" disabled={col.zones.length >= maxZones} onClick={() => st.addZone(ci)}>+ Zone</button>
+          <button className="btn small ghost" disabled={col.zones.length >= maxZones} onClick={() => st.addZone(ci)}><Icon name="plus" size={16} /> Zone</button>
         </header>
         <ol className="zones">
           {[...col.zones.keys()].reverse().map((j) => {
@@ -151,19 +153,19 @@ export function StepAgencement() {
             return (
               <li key={z.id} className={`zone ${open ? 'open' : ''}`}>
                 <button className="zone-head" onClick={() => st.select(ci, open ? null : j)} aria-expanded={open}>
-                  <span className={`zone-dot k-${z.kind}`}>{KIND_ICONS[z.kind]}</span>
+                  <span className={`zone-dot k-${z.kind}`}><Icon name={KIND_ICONS[z.kind]} size={16} /></span>
                   <span className="zone-name">
                     {ZONE_LABELS[z.kind]}
                     {z.kind === 'etageres' && ` · ${z.shelves}`}
                     {z.kind === 'tiroirs' && ` · ${z.drawers}`}
                   </span>
-                  <span className="zone-h">{z.height} mm{z.locked ? ' 🔒' : ''}</span>
+                  <span className="zone-h">{z.locked && <Icon name="lock" size={13} />}{z.height} mm</span>
                 </button>
                 {open && (
                   <div className="zone-body">
                     <Segmented
                       value={z.kind}
-                      options={(Object.keys(ZONE_LABELS) as ZoneKind[]).map((k) => ({ value: k, label: ZONE_LABELS[k], icon: <i>{KIND_ICONS[k]}</i> }))}
+                      options={(Object.keys(ZONE_LABELS) as ZoneKind[]).map((k) => ({ value: k, label: ZONE_LABELS[k], icon: <Icon name={KIND_ICONS[k]} size={16} /> }))}
                       onChange={(kind) =>
                         st.updateZone(ci, j, {
                           kind,
@@ -175,15 +177,16 @@ export function StepAgencement() {
                     <div className="row">
                       <MmInput label="Hauteur" value={z.height} min={LIMITS.zoneHeight.min} onChange={(v) => st.updateZone(ci, j, { height: v, locked: true })} />
                       <button className={`lock ${z.locked ? 'on' : ''}`} onClick={() => st.updateZone(ci, j, { locked: !z.locked })}>
-                        {z.locked ? '🔒 Fixée' : '↕ Auto'}
+                        <Icon name={z.locked ? 'lock' : 'unlock'} size={16} />
+                        {z.locked ? 'Fixée' : 'Auto'}
                       </button>
                     </div>
                     {z.kind === 'etageres' && <Count label="Étagères réglables" value={z.shelves} min={0} max={12} onChange={(v) => st.updateZone(ci, j, { shelves: v })} />}
                     {z.kind === 'tiroirs' && <Count label="Tiroirs" value={z.drawers} min={1} max={8} onChange={(v) => st.updateZone(ci, j, { drawers: v })} />}
                     <div className="icon-actions">
-                      <button title="Monter" disabled={j === col.zones.length - 1} onClick={() => st.moveZone(ci, j, 1)}>↑</button>
-                      <button title="Descendre" disabled={j === 0} onClick={() => st.moveZone(ci, j, -1)}>↓</button>
-                      <button title="Supprimer la zone" disabled={col.zones.length <= 1} onClick={() => st.removeZone(ci, j)}>✕</button>
+                      <button title="Monter" aria-label="Monter la zone" disabled={j === col.zones.length - 1} onClick={() => st.moveZone(ci, j, 1)}><Icon name="up" /></button>
+                      <button title="Descendre" aria-label="Descendre la zone" disabled={j === 0} onClick={() => st.moveZone(ci, j, -1)}><Icon name="down" /></button>
+                      <button title="Supprimer la zone" aria-label="Supprimer la zone" disabled={col.zones.length <= 1} onClick={() => st.removeZone(ci, j)}><Icon name="trash" /></button>
                     </div>
                   </div>
                 )}
@@ -203,8 +206,8 @@ function Issues({ issues }: { issues: ReturnType<typeof validate> }) {
     <ul className="issues">
       {issues.map((i, k) => (
         <li key={k} className={i.level}>
-          {i.level === 'erreur' ? '⚠ ' : 'ⓘ '}
-          {i.message}
+          <Icon name={i.level === 'erreur' ? 'alert' : 'info'} size={16} />
+          <span>{i.message}</span>
         </li>
       ))}
     </ul>
@@ -365,8 +368,8 @@ export function StepRecap() {
           ))}
         </ul>
         <div className="row">
-          <button className="btn small ghost" onClick={() => download(`${slug}-debit.csv`, cutListToCsv(config, cut), 'text/csv;charset=utf-8')}>Exporter CSV</button>
-          <button className="btn small ghost" onClick={() => download(`${slug}.json`, JSON.stringify(config, null, 2), 'application/json')}>Exporter le projet</button>
+          <button className="btn small ghost" onClick={() => download(`${slug}-debit.csv`, cutListToCsv(config, cut), 'text/csv;charset=utf-8')}><Icon name="download" size={16} /> Fiche CSV</button>
+          <button className="btn small ghost" onClick={() => download(`${slug}.json`, JSON.stringify(config, null, 2), 'application/json')}><Icon name="download" size={16} /> Projet JSON</button>
         </div>
       </details>
 

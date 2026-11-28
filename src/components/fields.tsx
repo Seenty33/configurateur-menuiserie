@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Icon } from './icons';
 
 /** Champ numérique en mm : valide à la sortie du champ ou sur Entrée, pour ne pas recalculer à chaque frappe. */
 export function MmInput({
@@ -35,7 +36,7 @@ export function MmInput({
     <label className="field">
       <span className="field-label">{label}</span>
       <span className="stepper">
-        <button type="button" onClick={() => bump(-step)} disabled={disabled} aria-label={`Diminuer ${label}`}>−</button>
+        <button type="button" onClick={() => bump(-step)} disabled={disabled} aria-label={`Diminuer ${label}`}><Icon name="minus" size={16} /></button>
         <input
           inputMode="numeric"
           value={draft}
@@ -45,7 +46,7 @@ export function MmInput({
           onKeyDown={(e) => e.key === 'Enter' && commit()}
         />
         <span className="unit">{unit}</span>
-        <button type="button" onClick={() => bump(step)} disabled={disabled} aria-label={`Augmenter ${label}`}>+</button>
+        <button type="button" onClick={() => bump(step)} disabled={disabled} aria-label={`Augmenter ${label}`}><Icon name="plus" size={16} /></button>
       </span>
     </label>
   );
@@ -89,9 +90,9 @@ export function Count({ label, value, min, max, onChange }: { label: string; val
     <div className="field count">
       <span className="field-label">{label}</span>
       <span className="stepper small">
-        <button type="button" disabled={value <= min} onClick={() => onChange(value - 1)} aria-label={`Moins de ${label}`}>−</button>
+        <button type="button" disabled={value <= min} onClick={() => onChange(value - 1)} aria-label={`Moins de ${label}`}><Icon name="minus" size={16} /></button>
         <output>{value}</output>
-        <button type="button" disabled={value >= max} onClick={() => onChange(value + 1)} aria-label={`Plus de ${label}`}>+</button>
+        <button type="button" disabled={value >= max} onClick={() => onChange(value + 1)} aria-label={`Plus de ${label}`}><Icon name="plus" size={16} /></button>
       </span>
     </div>
   );

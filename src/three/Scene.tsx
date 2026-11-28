@@ -15,13 +15,13 @@ function Room() {
   const H = niche.height * S;
   const D = niche.depth * S;
   const wall = 0.12;
-  const wallColor = '#e9e4dc';
+  const wallColor = '#fbfbfa';
   return (
     <group>
       {/* Sol */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 1.5]} receiveShadow>
         <planeGeometry args={[W + 6, 6]} />
-        <meshStandardMaterial color="#cdbfae" roughness={0.9} />
+        <meshStandardMaterial color="#ecebe8" roughness={0.9} />
       </mesh>
       {/* Mur du fond */}
       <mesh position={[0, (H + 0.4) / 2, -wall / 2]} receiveShadow>
@@ -130,8 +130,9 @@ export function Scene() {
       camera={{ fov: 40, near: 0.05, far: 60, position: [1, 1.6, 4.5] }}
       onPointerMissed={() => select(useStore.getState().selected.column, null)}
     >
-      <color attach="background" args={['#f4f1ec']} />
-      <hemisphereLight args={['#ffffff', '#bfae98', 0.9]} />
+      <color attach="background" args={['#f6f6f4']} />
+      <hemisphereLight args={['#ffffff', '#e2e1dd', 1.25]} />
+      <ambientLight intensity={0.35} />
       <directionalLight
         position={[2.5, 4.5, 4]}
         intensity={1.6}

@@ -70,7 +70,7 @@ function PartMesh({ part, config, onPick }: { part: Part; config: Config; onPick
     <group position={part.pos.map((v) => v * S) as [number, number, number]}>
       <mesh castShadow receiveShadow material={mat} onClick={(e) => onPick(e, part)}>
         <boxGeometry args={size} />
-        <Edges threshold={15} color="#000000" lineWidth={0.6} transparent opacity={0.18} />
+        <Edges threshold={15} color="#000000" lineWidth={0.6} transparent opacity={0.1} />
       </mesh>
       {part.handle && <Handle part={part} kind={config.finishes.handle} />}
     </group>
@@ -118,8 +118,8 @@ function SelectionBox({ model, config }: { model: Model; config: Config }) {
   return (
     <mesh position={[(col.x + col.width / 2) * S, (box.y + box.h / 2) * S, (D / 2 + 1) * S]} raycast={() => null}>
       <boxGeometry args={[(col.width - 4) * S, (box.h - 4) * S, (D - 10) * S]} />
-      <meshBasicMaterial color="#e07a2e" transparent opacity={0.12} depthWrite={false} />
-      <Edges color="#e07a2e" lineWidth={2} />
+      <meshBasicMaterial color="#2b59ff" transparent opacity={0.08} depthWrite={false} />
+      <Edges color="#2b59ff" lineWidth={2} />
     </mesh>
   );
 }

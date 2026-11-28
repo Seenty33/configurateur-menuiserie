@@ -21,6 +21,9 @@
 .center-card .brand { margin-bottom: 28px; }
 .login { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
 .login .link { align-self: center; margin-top: 4px; }
+.diag { margin: 16px 0; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--err-soft); }
+.diag p { margin: 0 0 6px; font-size: 0.88rem; }
+.diag .hint { margin: 0; color: var(--ink-2); }
 .uid code, .hint code { font-size: 0.8rem; background: var(--sunken); padding: 2px 6px; border-radius: 4px; word-break: break-all; }
 
 /* Liste + détail */

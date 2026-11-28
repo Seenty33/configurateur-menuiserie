@@ -109,12 +109,36 @@ export default function AtelierApp() {
     return (
       <Centered>
         <h2>Accès non autorisé</h2>
-        <p className="hint">
-          Le compte <b>{auth.user.email}</b> n’est pas déclaré comme compte atelier. Dans la console Firebase, créez dans
-          Firestore le document <code>admins/{auth.user.uid}</code>.
-        </p>
-        <p className="uid">UID : <code>{auth.user.uid}</code></p>
-        <button className="btn ghost" onClick={signOut}>Se déconnecter</button>
+        <p className="hint">Connecté en tant que <b>{auth.user.email}</b>.</p>
+        {auth.reason === 'missing' && (
+          <div className="diag">
+            <p><b>Cause :</b> aucun document <code>admins/&lt;UID&gt;</code> ne correspond à ce compte.</p>
+            <p className="hint">
+              Dans Firestore, la collection doit s’appeler exactement <code>admins</code> et l’ID du document doit être
+              exactement l’UID ci-dessous (sans espace, sans « ID automatique »).
+            </p>
+          </div>
+        )}
+        {auth.reason === 'rules' && (
+          <div className="diag">
+            <p><b>Cause :</b> les règles de sécurité Firestore refusent la lecture.</p>
+            <p className="hint">
+              Elles ne sont probablement pas publiées : Firestore Database → onglet <b>Règles</b> → remplacer tout le
+              contenu par celui du fichier <code>firestore.rules</code> du dépôt → <b>Publier</b>, puis rechargez cette page.
+            </p>
+          </div>
+        )}
+        {auth.reason === 'error' && (
+          <div className="diag">
+            <p><b>Cause :</b> erreur inattendue.</p>
+            <p className="hint"><code>{auth.detail}</code></p>
+          </div>
+        )}
+        <p className="uid">UID de ce compte : <code>{auth.user.uid}</code></p>
+        <div className="row">
+          <button className="btn small" onClick={() => location.reload()}>Réessayer</button>
+          <button className="btn small ghost" onClick={signOut}>Se déconnecter</button>
+        </div>
       </Centered>
     );
   }

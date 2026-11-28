@@ -6,7 +6,8 @@ import { computeTotals, DEFAULT_TARIFS, type Quote, type Tarifs } from '../model
 export type AuthState =
   | { kind: 'loading' }
   | { kind: 'signedOut' }
-  | { kind: 'forbidden'; user: User }
+  /** missing : pas de document admins/{uid} ; rules : lecture refusée (règles non publiées) ; error : autre. */
+  | { kind: 'forbidden'; user: User; reason: 'missing' | 'rules' | 'error'; detail?: string }
   | { kind: 'admin'; user: User };
 
 const toDate = (v: unknown): Date =>
@@ -40,9 +41,15 @@ export async function watchAuth(cb: (s: AuthState) => void): Promise<() => void>
     if (!user || user.isAnonymous) return cb({ kind: 'signedOut' });
     try {
       const snap = await getDoc(doc(db, 'admins', user.uid));
-      cb(snap.exists() ? { kind: 'admin', user } : { kind: 'forbidden', user });
-    } catch {
-      cb({ kind: 'forbidden', user });
+      cb(snap.exists() ? { kind: 'admin', user } : { kind: 'forbidden', user, reason: 'missing' });
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      cb({
+        kind: 'forbidden',
+        user,
+        reason: code === 'permission-denied' ? 'rules' : 'error',
+        detail: e instanceof Error ? e.message : String(e),
+      });
     }
   });
 }

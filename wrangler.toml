@@ -7,13 +7,11 @@ compatibility_date = "2026-11-01"
 [ai]
 binding = "AI"
 
-# Compteurs de quotas et cache des rendus. OBLIGATOIRE pour activer l'IA réelle :
-# tant que ce bloc est commenté, l'API refuse d'appeler le modèle (garde-fou).
-#   npx wrangler kv namespace create RENDER_KV
-# puis décommenter et coller l'identifiant :
-# [[kv_namespaces]]
-# binding = "RENDER_KV"
-# id = "<identifiant>"
+# Compteurs de quotas et cache des rendus. OBLIGATOIRE pour l'IA réelle :
+# sans ce binding, l'API refuse d'appeler le modèle (garde-fou).
+[[kv_namespaces]]
+binding = "RENDER_KV"
+id = "bee7ccf069144b09916af96c6e806629"
 
 [vars]
 # "cloudflare" = Workers AI, "mock" = aucun appel IA (tests), "off" = coupé.

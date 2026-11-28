@@ -1,7 +1,8 @@
 /**
  * Projection photoréaliste par IA : le client envoie une photo de sa pièce,
- * l'application y joint un rendu 3D du meuble et ses caractéristiques,
- * et le modèle compose une image du meuble installé dans la pièce.
+ * l'application y joint un rendu 3D du meuble, son plan de façade coté et ses
+ * caractéristiques, et le modèle compose une image du meuble installé dans la pièce.
+ * Fournisseurs : Gemini (Google), Workers AI (Cloudflare) ou « mock » pour les tests.
  *
  * Garde-fous (tous côté serveur, le navigateur ne peut pas les contourner) :
  *  1. Interrupteur général : AI_PROVIDER = "off" coupe tout.
@@ -30,8 +31,11 @@ export interface AiLike {
 export interface RenderEnv {
   AI?: AiLike;
   RENDER_KV?: KVLike;
-  /** "cloudflare" (Workers AI), "mock" (aucun appel IA, pour les tests) ou "off". */
+  /** "gemini", "cloudflare" (Workers AI), "mock" (aucun appel IA, pour les tests) ou "off". */
   AI_PROVIDER?: string;
+  /** Clé de l'API Gemini : secret Cloudflare, jamais dans le code. */
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
   AI_MODEL?: string;
   /** Préfixe des champs multipart des images de référence (FLUX.2 : input_image_0, input_image_1…). */
   AI_IMAGE_FIELD_PREFIX?: string;
@@ -45,7 +49,7 @@ export interface RenderEnv {
 }
 
 export const RENDER_LIMITS = {
-  maxBodyBytes: 2_800_000,
+  maxBodyBytes: 4_000_000,
   maxImageBytes: 1_200_000,
   maxSide: 1024,
   minSide: 256,
@@ -57,6 +61,7 @@ export const RENDER_LIMITS = {
 
 const DEFAULTS = {
   model: '@cf/black-forest-labs/flux-2-klein-4b',
+  geminiModel: 'gemini-3.1-flash-image',
   imageFieldPrefix: 'input_image_',
   perUser: 3,
   global: 30,
@@ -84,6 +89,7 @@ export interface FurnitureSpec {
 export interface RenderRequest {
   room: string; // JPEG base64 de la pièce
   furniture: string; // JPEG base64 du rendu 3D du meuble
+  plan: string; // JPEG base64 du plan de façade coté
   type: 'dressing' | 'bibliotheque';
   carcass: string;
   fronts: string;
@@ -114,6 +120,7 @@ const MESSAGES: Record<ErrorCode, string> = {
   bad_request: 'Requête invalide.',
   bad_image: 'Image invalide (JPEG de 256 à 1024 px attendu).',
   quota_unavailable: 'Service de projection non configuré.',
+  // (utilisé aussi quand la clé du fournisseur IA est absente)
   too_fast: 'Merci de patienter une minute entre deux projections.',
   user_quota: 'Vous avez atteint le nombre de projections pour aujourd’hui. Revenez demain !',
   global_quota: 'Victime de son succès, la projection réaliste est épuisée pour aujourd’hui. Revenez demain !',
@@ -209,7 +216,7 @@ export function jpegSize(b: Uint8Array): { width: number; height: number } | nul
 }
 
 /** Prompt construit uniquement à partir de valeurs du catalogue ou de nombres bornés. */
-export function buildPrompt(r: Omit<RenderRequest, 'room' | 'furniture'>): string {
+export function buildPrompt(r: Omit<RenderRequest, 'room' | 'furniture' | 'plan'>): string {
   const carcass = FINISHES.find((f) => f.id === r.carcass)!.en;
   const fronts = FINISHES.find((f) => f.id === r.fronts)!.en;
   const piece = r.type === 'dressing' ? 'built-in wardrobe' : 'built-in bookcase';
@@ -233,6 +240,50 @@ export function buildPrompt(r: Omit<RenderRequest, 'room' | 'furniture'>): strin
   ].join(' ');
 }
 
+const PLACEMENTS_FR: Record<Placement, string> = {
+  fond: 'contre le mur face à l’objectif',
+  gauche: 'contre le mur de gauche de la photo',
+  droite: 'contre le mur de droite de la photo',
+  niche: 'encastré dans la niche visible sur la photo, d’un mur à l’autre',
+};
+
+/** Prompt Gemini (en français), construit uniquement à partir de valeurs connues ou bornées. */
+export function buildGeminiPrompt(r: Omit<RenderRequest, 'room' | 'furniture' | 'plan'>): string {
+  const carcass = FINISHES.find((f) => f.id === r.carcass)!;
+  const fronts = FINISHES.find((f) => f.id === r.fronts)!;
+  const piece = r.type === 'dressing' ? 'dressing' : 'bibliothèque';
+  const s = r.spec;
+  const content = [
+    `${s.columns} colonne${s.columns > 1 ? 's' : ''}`,
+    s.doors ? `${s.doors} porte${s.doors > 1 ? 's' : ''}` : 'façade ouverte sans porte',
+    s.drawers ? `${s.drawers} tiroir${s.drawers > 1 ? 's' : ''}` : '',
+    s.shelves ? `${s.shelves} étagères` : '',
+    s.rods ? `${s.rods} penderie${s.rods > 1 ? 's' : ''}` : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+  return [
+    'Aide-moi à me projeter avec ce meuble dans cette pièce.',
+    `Image 1 : photo de ma pièce. Image 2 : rendu 3D du ${piece} sur mesure que je fais fabriquer. Image 3 : son plan de façade coté (intérieur, portes ouvertes).`,
+    `Génère une photo réaliste de ma pièce, exactement du même point de vue que l’image 1, avec ce ${piece} installé ${PLACEMENTS_FR[r.placement]}.`,
+    `Il mesure ${s.width} mm de large, ${s.height} mm de haut et ${s.depth} mm de profondeur, avec ${content}. Respecte cette échelle par rapport à la pièce (un plafond standard mesure environ 2500 mm).`,
+    `Respecte fidèlement le dessin, l’agencement et les proportions des images 2 et 3 : caisson en ${carcass.name.toLowerCase()} (${carcass.en}), portes et façades de tiroirs en ${fronts.name.toLowerCase()} (${fronts.en}), avec ${HANDLE_EN[r.handle]}.`,
+    'Ne modifie pas le reste de la pièce : murs, sol, plafond, fenêtres, meubles existants, lumière et cadrage.',
+    'Rendu photographique naturel, matériaux et ombres réalistes, qualité magazine de décoration.',
+  ].join(' ');
+}
+
+/** Rapport d'aspect Gemini le plus proche de la photo (le résultat garde son cadrage). */
+const GEMINI_RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9', '21:9'];
+export function nearestRatio(w: number, h: number): string {
+  const r = w / h;
+  return GEMINI_RATIOS.reduce((best, cur) => {
+    const [a, b] = cur.split(':').map(Number);
+    const [c, d] = best.split(':').map(Number);
+    return Math.abs(Math.log(a / b / r)) < Math.abs(Math.log(c / d / r)) ? cur : best;
+  });
+}
+
 const between = (v: unknown, min: number, max: number) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
 
 function validateBody(raw: unknown): RenderRequest | null {
@@ -242,6 +293,7 @@ function validateBody(raw: unknown): RenderRequest | null {
   const b64 = /^[A-Za-z0-9+/]+=*$/;
   if (typeof r.room !== 'string' || !b64.test(r.room)) return null;
   if (typeof r.furniture !== 'string' || !b64.test(r.furniture)) return null;
+  if (typeof r.plan !== 'string' || !b64.test(r.plan)) return null;
   if (r.type !== 'dressing' && r.type !== 'bibliotheque') return null;
   if (typeof r.carcass !== 'string' || !finishIds.has(r.carcass)) return null;
   if (typeof r.fronts !== 'string' || !finishIds.has(r.fronts)) return null;
@@ -265,6 +317,7 @@ function validateBody(raw: unknown): RenderRequest | null {
   return {
     room: r.room,
     furniture: r.furniture,
+    plan: r.plan,
     type: r.type,
     carcass: r.carcass,
     fronts: r.fronts,
@@ -315,11 +368,60 @@ function checkImage(b64: string): Img | 'too_large' | 'bad_image' {
   return { b64, bytes, size };
 }
 
-async function runProvider(env: RenderEnv, provider: string, room: Img, furniture: Img, prompt: string) {
+interface Output {
+  image: string;
+  mime: string;
+}
+
+async function runGemini(env: RenderEnv, body: RenderRequest, room: Img, furniture: Img, plan: Img, signal: AbortSignal): Promise<Output> {
+  const model = env.GEMINI_MODEL || DEFAULTS.geminiModel;
+  const jpeg = (img: Img) => ({ inlineData: { mimeType: 'image/jpeg', data: img.b64 } });
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method: 'POST',
+    signal,
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY! },
+    body: JSON.stringify({
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: buildGeminiPrompt(body) },
+            { text: 'Image 1 — ma pièce :' },
+            jpeg(room),
+            { text: 'Image 2 — le meuble (rendu 3D) :' },
+            jpeg(furniture),
+            { text: 'Image 3 — le plan coté du meuble :' },
+            jpeg(plan),
+          ],
+        },
+      ],
+      generationConfig: {
+        responseModalities: ['TEXT', 'IMAGE'],
+        imageConfig: { aspectRatio: nearestRatio(room.size.width, room.size.height) },
+      },
+    }),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    error?: { message?: string };
+    promptFeedback?: { blockReason?: string };
+    candidates?: { finishReason?: string; content?: { parts?: { text?: string; inlineData?: { mimeType?: string; data?: string } }[] } }[];
+  };
+  if (!res.ok) throw new Error(`Gemini HTTP ${res.status} : ${data.error?.message ?? 'réponse invalide'}`);
+  const parts = data.candidates?.[0]?.content?.parts ?? [];
+  const img = parts.find((p) => p.inlineData?.data);
+  if (img?.inlineData?.data) return { image: img.inlineData.data, mime: img.inlineData.mimeType ?? 'image/png' };
+  const said = parts.map((p) => p.text).filter(Boolean).join(' ');
+  throw new Error(
+    `Gemini n’a pas renvoyé d’image (${data.promptFeedback?.blockReason ?? data.candidates?.[0]?.finishReason ?? 'sans motif'})${said ? ` : ${said}` : ''}`,
+  );
+}
+
+async function runProvider(env: RenderEnv, provider: string, body: RenderRequest, room: Img, furniture: Img, plan: Img, prompt: string, signal: AbortSignal): Promise<Output> {
+  if (provider === 'gemini') return runGemini(env, body, room, furniture, plan, signal);
   if (provider === 'mock') {
     // Aucun appel IA : renvoie la photo de la pièce (pour tester l'interface gratuitement).
     await new Promise((r) => setTimeout(r, 800));
-    return room.b64;
+    return { image: room.b64, mime: 'image/jpeg' };
   }
   if (!env.AI) throw new Error('AI binding manquant');
   const prefix = env.AI_IMAGE_FIELD_PREFIX || DEFAULTS.imageFieldPrefix;
@@ -327,6 +429,7 @@ async function runProvider(env: RenderEnv, provider: string, room: Img, furnitur
   form.append('prompt', prompt);
   form.append(`${prefix}0`, new Blob([room.bytes], { type: 'image/jpeg' }), 'room.jpg');
   form.append(`${prefix}1`, new Blob([furniture.bytes], { type: 'image/jpeg' }), 'furniture.jpg');
+  form.append(`${prefix}2`, new Blob([plan.bytes], { type: 'image/jpeg' }), 'plan.jpg');
   // L'image produite reprend le cadrage de la photo de la pièce.
   form.append('width', String(room.size.width));
   form.append('height', String(room.size.height));
@@ -336,7 +439,7 @@ async function runProvider(env: RenderEnv, provider: string, room: Img, furnitur
     multipart: { body: packed.body, contentType: packed.headers.get('content-type') },
   })) as { image?: string };
   if (!out?.image) throw new Error('Réponse IA sans image');
-  return out.image;
+  return { image: out.image, mime: 'image/jpeg' };
 }
 
 export async function handleRender(req: Request, env: RenderEnv): Promise<Response> {
@@ -344,7 +447,11 @@ export async function handleRender(req: Request, env: RenderEnv): Promise<Respon
   if (!originAllowed(req, env)) return fail('origin');
 
   const provider = (env.AI_PROVIDER ?? 'off').toLowerCase();
-  if (provider !== 'cloudflare' && provider !== 'mock') return fail('disabled');
+  if (provider !== 'gemini' && provider !== 'cloudflare' && provider !== 'mock') return fail('disabled');
+  if (provider === 'gemini' && !env.GEMINI_API_KEY) {
+    console.error('render error: secret GEMINI_API_KEY absent');
+    return fail('quota_unavailable');
+  }
 
   const text = await readCapped(req, RENDER_LIMITS.maxBodyBytes);
   if (text === null) return fail('too_large');
@@ -361,16 +468,22 @@ export async function handleRender(req: Request, env: RenderEnv): Promise<Respon
   if (typeof room === 'string') return fail(room);
   const furniture = checkImage(body.furniture);
   if (typeof furniture === 'string') return fail(furniture);
+  const plan = checkImage(body.plan);
+  if (typeof plan === 'string') return fail(plan);
 
-  const prompt = buildPrompt(body);
-  const model = provider === 'mock' ? 'mock' : env.AI_MODEL || DEFAULTS.model;
+  const prompt = provider === 'gemini' ? buildGeminiPrompt(body) : buildPrompt(body);
+  const model =
+    provider === 'mock' ? 'mock' : provider === 'gemini' ? env.GEMINI_MODEL || DEFAULTS.geminiModel : env.AI_MODEL || DEFAULTS.model;
   const kv = env.RENDER_KV;
 
   // Cache : mêmes images + même prompt + même modèle = même résultat, sans coût.
-  const cacheKey = `cache:${await sha256(`${model}|${prompt}|${body.room}|${body.furniture}`)}`;
+  const cacheKey = `cache2:${await sha256(`${model}|${prompt}|${body.room}|${body.furniture}|${body.plan}`)}`;
   if (kv) {
     const hit = await kv.get(cacheKey);
-    if (hit) return json({ image: hit, mime: 'image/jpeg', cached: true });
+    if (hit) {
+      const cached = JSON.parse(hit) as Output;
+      return json({ image: cached.image, mime: cached.mime, cached: true });
+    }
   }
 
   // Quotas : sans stockage de compteurs, on refuse de consommer de l'IA réelle.
@@ -399,10 +512,13 @@ export async function handleRender(req: Request, env: RenderEnv): Promise<Respon
   }
 
   try {
-    const image = await withTimeout(runProvider(env, provider, room, furniture, prompt), RENDER_LIMITS.timeoutMs);
-    if (kv) await kv.put(cacheKey, image, { expirationTtl: RENDER_LIMITS.cacheTtl });
+    const ctrl = new AbortController();
+    const out = await withTimeout(runProvider(env, provider, body, room, furniture, plan, prompt, ctrl.signal), RENDER_LIMITS.timeoutMs).finally(
+      () => ctrl.abort(),
+    );
+    if (kv) await kv.put(cacheKey, JSON.stringify(out), { expirationTtl: RENDER_LIMITS.cacheTtl });
     return json(
-      { image, mime: 'image/jpeg', cached: false, mock: provider === 'mock', remaining: kv ? perUser - used - 1 : null },
+      { image: out.image, mime: out.mime, cached: false, mock: provider === 'mock', remaining: kv ? perUser - used - 1 : null },
       200,
       kv ? { 'x-render-remaining': String(perUser - used - 1) } : {},
     );

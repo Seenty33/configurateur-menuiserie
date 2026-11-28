@@ -25,7 +25,7 @@ export function StepVisuel() {
     <div className="step">
       <h2>Chez vous</h2>
       <p className="hint">
-        Envoyez une photo de votre pièce : l’intelligence artificielle y installe votre meuble pour vous aider à vous projeter.
+        Envoyez une photo de votre pièce : l’intelligence artificielle (Gemini) y installe votre meuble pour vous aider à vous projeter.
       </p>
 
       <ol className="howto">
@@ -60,7 +60,7 @@ export function StepVisuel() {
             onChange={(placement) => v.set({ placement })}
           />
           <p className="hint">
-            Le meuble tel qu’il apparaît dans la vue 3D, ses dimensions et ses finitions sont joints automatiquement à votre photo.
+            Votre photo est envoyée avec le rendu 3D du meuble, son plan coté, ses dimensions et ses finitions, et la consigne : « Aide-moi à me projeter avec ce meuble dans cette pièce. »
           </p>
         </li>
 
@@ -105,7 +105,7 @@ export function StepVisuel() {
 
 /** Résultat affiché par-dessus la vue 3D, avec comparaison avant / après. */
 export function RenderResult() {
-  const { before, after, furniture, status, message, set } = useVisual();
+  const { before, after, furniture, plan, status, message, set } = useVisual();
   const [split, setSplit] = useState(50);
   const name = useStore((s) => s.config.name).toLowerCase().replace(/[^a-z0-9]+/g, '-');
   // Toujours un retour visible au centre de la vue, quelle que soit la position du panneau.
@@ -131,12 +131,20 @@ export function RenderResult() {
         <div className="compare-line" style={{ left: `${split}%` }} />
         <span className="compare-tag left">Votre pièce</span>
         <span className="compare-tag right">Projection IA</span>
-        {furniture && (
-          <figure className="compare-ref">
-            <img src={furniture} alt="Meuble envoyé" />
-            <figcaption>Meuble envoyé</figcaption>
-          </figure>
-        )}
+        <div className="compare-refs">
+          {furniture && (
+            <figure className="compare-ref">
+              <img src={furniture} alt="Meuble envoyé" />
+              <figcaption>Meuble envoyé</figcaption>
+            </figure>
+          )}
+          {plan && (
+            <figure className="compare-ref">
+              <img src={plan} alt="Plan envoyé" />
+              <figcaption>Plan envoyé</figcaption>
+            </figure>
+          )}
+        </div>
         <input
           className="compare-range"
           type="range"

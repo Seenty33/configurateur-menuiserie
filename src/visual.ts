@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Config } from './model/types';
 import { outer } from './model/layout';
+import { drawPlan } from './plan';
 
 export type Placement = 'fond' | 'gauche' | 'droite' | 'niche';
 
@@ -23,6 +24,7 @@ interface VisualState {
   before: string | null;
   after: string | null;
   furniture: string | null; // dernière image du meuble envoyée
+  plan: string | null; // dernier plan coté envoyé
   remaining: number | null;
   /** Empreinte de la dernière demande réussie, pour ne pas payer deux fois la même projection. */
   lastKey: string | null;
@@ -38,6 +40,7 @@ export const useVisual = create<VisualState>((set) => ({
   before: null,
   after: null,
   furniture: null,
+  plan: null,
   remaining: null,
   lastKey: null,
   setPhoto: (photo) => set({ photo, status: 'idle', message: null, before: null, after: null }),
@@ -118,13 +121,16 @@ export async function generateRender(config: Config) {
 
   let room: string;
   let furniture: string;
+  let plan: string;
   let payload: Record<string, unknown>;
   let key: string;
   try {
     [room, furniture] = await Promise.all([toModelJpeg(v.photo), capture.current(1024)]);
+    plan = drawPlan(config);
     payload = {
       room: room.split(',')[1],
       furniture: furniture.split(',')[1],
+      plan: plan.split(',')[1],
       type: config.type,
       carcass: config.finishes.carcass,
       fronts: config.finishes.fronts,
@@ -144,7 +150,7 @@ export async function generateRender(config: Config) {
     v.set({ status: 'done', before: room, message: 'Rien n’a changé depuis la dernière projection.' });
     return;
   }
-  v.set({ message: 'Envoi à l’intelligence artificielle…', before: room, furniture });
+  v.set({ message: 'Envoi à l’intelligence artificielle…', before: room, furniture, plan });
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), CLIENT_TIMEOUT_MS);
   try {

@@ -27,11 +27,16 @@ id = "bee7ccf069144b09916af96c6e806629"
 enabled = true
 
 [vars]
-# "cloudflare" = Workers AI, "mock" = aucun appel IA (tests), "off" = coupé.
-AI_PROVIDER = "cloudflare"
+# "gemini" = Google Gemini, "cloudflare" = Workers AI, "mock" = aucun appel IA (tests), "off" = coupé.
+AI_PROVIDER = "gemini"
+# Gemini : la clé se met en SECRET dans Cloudflare (GEMINI_API_KEY), jamais ici.
+# Modèles : gemini-3.1-flash-image (défaut), gemini-3-pro-image (meilleure qualité, plus cher),
+# gemini-3.1-flash-lite-image (le plus économique).
+GEMINI_MODEL = "gemini-3.1-flash-image"
+# Workers AI (si AI_PROVIDER = "cloudflare") :
 AI_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"
 # Champs des images de référence : input_image_0 (pièce), input_image_1 (meuble).
 AI_IMAGE_FIELD_PREFIX = "input_image_"
 # Garde-fous de consommation (à ajuster après observation dans le tableau de bord).
 AI_DAILY_LIMIT_PER_USER = "3"
-AI_DAILY_LIMIT_GLOBAL = "30"
+AI_DAILY_LIMIT_GLOBAL = "20"

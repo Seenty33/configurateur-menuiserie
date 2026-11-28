@@ -16,7 +16,7 @@ npm run build      # build de production dans dist/
 1. **Espace** : type de meuble, cotes de la niche (L × H × P), profondeur du meuble, socle, fond.
 2. **Agencement** : nombre de colonnes, largeurs (automatiques ou fixées 🔒), façade (ouvert, porte gauche/droite, double porte), modèles rapides, zones empilées (étagères, penderie, tiroirs, niche ouverte) avec hauteurs et nombre d'étagères/tiroirs. La sélection se fait sur le plan 2D, dans la liste ou par clic en 3D. Des conseils de fabrication s'affichent en direct (portée d'étagère, hauteur de penderie, tiroirs trop hauts…).
 3. **Finitions** : décor du caisson et des façades (mélaminé, bois plaqué, laqué), poignées.
-4. **Chez vous** : le client envoie une photo de sa pièce et choisit l'emplacement du meuble ; l'IA compose une image du meuble installé chez lui (quota limité).
+4. **Chez vous** : le client envoie une photo de sa pièce et choisit l'emplacement du meuble ; Gemini compose une image du meuble installé chez lui à partir de la photo, du rendu 3D et du plan coté (quota limité).
 5. **Devis** : récapitulatif, aperçu de la fiche de débit, export CSV/JSON, formulaire d'envoi à l'atelier.
 
 Annuler/rétablir : `Ctrl+Z` / `Ctrl+Maj+Z`. Le brouillon est conservé dans le navigateur.
@@ -90,9 +90,25 @@ npm run emulators    # émulateurs Auth + Firestore pour développer sans touche
 
 Avec les émulateurs, lancer l'interface avec `VITE_FIREBASE_EMULATOR=true VITE_FIREBASE_API_KEY=demo VITE_FIREBASE_PROJECT_ID=demo-configurateur npm run dev`.
 
-## Rendu photoréaliste par IA
+## Projection photoréaliste par IA (Gemini)
 
-Le client envoie **une photo de sa pièce** et choisit l'emplacement du meuble (mur du fond, de gauche, de droite, ou dans la niche). L'application y joint automatiquement **un rendu 3D du meuble seul** (fond blanc, portes fermées) et **ses caractéristiques** (dimensions, colonnes, portes, tiroirs, finitions). `POST /api/render` (Worker Cloudflare, `worker/index.ts` → `server/render.ts`) transmet les deux images de référence à **FLUX.2 sur Workers AI**, qui compose une image du meuble installé dans la pièce, avec le cadrage de la photo. Le résultat s'affiche avec un comparateur avant/après.
+Le client envoie **une photo de sa pièce** et choisit l'emplacement du meuble (mur du fond, de gauche, de droite, ou dans la niche). L'application y joint automatiquement :
+- **un rendu 3D du meuble seul** (fond blanc, portes fermées) ;
+- **son plan de façade coté** (intérieur, portes ouvertes), dessiné à partir de la configuration (`src/plan.ts`) ;
+- **ses caractéristiques** (dimensions, colonnes, portes, tiroirs, finitions).
+
+`POST /api/render` (Worker Cloudflare, `worker/index.ts` → `server/render.ts`) envoie les trois images à **Gemini**. La consigne commence par « Aide-moi à me projeter avec ce meuble dans cette pièce », suivie des précisions construites par le serveur. Gemini renvoie une image du meuble installé dans la pièce, au format de la photo. Le résultat s'affiche avec un comparateur avant/après et les images envoyées.
+
+Fournisseurs possibles (`AI_PROVIDER` dans `wrangler.toml`) : `gemini` (par défaut), `cloudflare` (FLUX.2 sur Workers AI), `mock` (tests, aucun appel) ou `off`.
+
+### Activer Gemini
+
+1. Créer une clé sur Google AI Studio (aistudio.google.com → *Get API key*).
+2. La restreindre à l'**API Generative Language** dans Google Cloud (Identifiants → la clé → Restrictions d'API).
+3. L'enregistrer comme **secret** du Worker : Cloudflare → Worker → *Settings* → *Variables and Secrets* → *Add* → type **Secret**, nom `GEMINI_API_KEY`. Elle ne doit jamais apparaître dans le code ni dans `wrangler.toml`.
+4. Définir un **plafond de dépenses / alerte budgétaire** dans Google Cloud (Facturation → Budgets et alertes).
+
+Modèle : `GEMINI_MODEL` dans `wrangler.toml` (`gemini-3.1-flash-image` par défaut, `gemini-3-pro-image` pour la meilleure qualité, `gemini-3.1-flash-lite-image` pour le coût le plus bas). Sans clé, l'API refuse proprement (« Service de projection non configuré ») sans rien consommer.
 
 ### Garde-fous de consommation
 
@@ -100,20 +116,20 @@ Tous les garde-fous sont côté serveur, testés dans `server/render.test.ts` :
 
 | Garde-fou | Réglage | Effet |
 |---|---|---|
-| Interrupteur général | `AI_PROVIDER` = `cloudflare` / `mock` / `off` | `off` (ou absent) coupe tout appel IA |
+| Interrupteur général | `AI_PROVIDER` = `gemini` / `cloudflare` / `mock` / `off` | `off` (ou absent) coupe tout appel IA |
 | Échec fermé | binding KV `RENDER_KV` | sans KV, aucun appel IA réel n'est possible |
 | Quota par visiteur | `AI_DAILY_LIMIT_PER_USER` (3) | par IP anonymisée (hachée avec `QUOTA_SALT`) |
-| Plafond global | `AI_DAILY_LIMIT_GLOBAL` (30) | bloque tout le site une fois atteint |
+| Plafond global | `AI_DAILY_LIMIT_GLOBAL` (20) | bloque tout le site une fois atteint |
 | Anti-rafale | 60 s | un rendu par visiteur et par minute |
 | Cache 24 h | automatique | une demande identique ne coûte rien |
-| Taille | 2,8 Mo max, 2 JPEG de 256 à 1024 px | images réduites dans le navigateur avant envoi |
+| Taille | 4 Mo max, 3 JPEG de 256 à 1024 px | images réduites dans le navigateur avant envoi |
 | Prompt imposé | catalogue + nombres bornés | l'API ne peut pas générer autre chose qu'un meuble du catalogue |
 | Origine | `AI_ALLOWED_ORIGINS` | seul le site peut appeler l'API |
 | Délai | 90 s serveur, 120 s navigateur | pas de requête qui traîne |
 
 Côté navigateur : bouton bloqué pendant une projection, consentement obligatoire, et une demande identique à la précédente n'est pas renvoyée.
 
-### Activer l'IA (gratuit pour tester)
+### Option Workers AI (Cloudflare, allocation gratuite)
 
 Déjà en place : les bindings `AI` et `RENDER_KV` sont déclarés dans `wrangler.toml`. Il reste seulement à définir le secret `QUOTA_SALT` dans le tableau de bord (Worker → Settings → Variables and Secrets → type Secret).
 

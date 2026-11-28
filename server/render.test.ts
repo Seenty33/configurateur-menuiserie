@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { buildPrompt, handleRender, jpegSize, RENDER_LIMITS, type RenderEnv } from './render';
+import { afterEach } from 'vitest';
+import { buildGeminiPrompt, buildPrompt, handleRender, jpegSize, nearestRatio, RENDER_LIMITS, type RenderEnv } from './render';
 
 const ORIGIN = 'https://atelier.example';
 
@@ -18,6 +19,7 @@ const SPEC = { width: 2380, height: 2490, depth: 600, columns: 3, doors: 6, draw
 const body = ({ image, ...over }: Record<string, unknown> = {}) => ({
   room: image ?? fakeJpeg(1024, 768),
   furniture: fakeJpeg(768, 768),
+  plan: fakeJpeg(1024, 1008),
   type: 'dressing',
   carcass: 'mela-blanc',
   fronts: 'plaque-chene',
@@ -127,9 +129,11 @@ describe('garde-fous du rendu IA', () => {
     expect(prompt).toContain('left side');
   });
 
-  it('exige les deux images valides (pièce et meuble)', async () => {
+  it('exige les trois images valides (pièce, meuble, plan)', async () => {
     const e = env();
     expect((await handleRender(req(body({ furniture: undefined })), e)).status).toBe(400);
+    expect((await handleRender(req(body({ plan: undefined })), e)).status).toBe(400);
+    expect((await handleRender(req(body({ plan: fakeJpeg(100, 100) })), e)).status).toBe(400);
     expect((await handleRender(req(body({ furniture: fakeJpeg(2048, 512) })), e)).status).toBe(400);
     expect((await handleRender(req(body({ furniture: btoa('pas un jpeg') })), e)).status).toBe(400);
     expect(e.AI!.run).not.toHaveBeenCalled();
@@ -143,6 +147,7 @@ describe('garde-fous du rendu IA', () => {
     const form = await new Response(input.multipart.body, { headers: { 'content-type': input.multipart.contentType } }).formData();
     expect(form.get('input_image_0')).toBeInstanceOf(Blob);
     expect(form.get('input_image_1')).toBeInstanceOf(Blob);
+    expect(form.get('input_image_2')).toBeInstanceOf(Blob);
     expect(form.get('width')).toBe('1024');
     expect(form.get('height')).toBe('768');
     expect(String(form.get('prompt'))).toContain('Image 1 is a photo of a real room');
@@ -206,5 +211,83 @@ describe('garde-fous du rendu IA', () => {
     expect(res.status).toBe(200);
     expect(((await res.json()) as { mock: boolean }).mock).toBe(true);
     expect(e.AI!.run).not.toHaveBeenCalled();
+  });
+});
+
+describe('fournisseur Gemini', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const geminiOk = (parts: unknown[] = [{ text: 'Voici' }, { inlineData: { mimeType: 'image/png', data: 'UE5H' } }], status = 200) =>
+    vi.fn(async () => new Response(JSON.stringify(status === 200 ? { candidates: [{ content: { parts } }] } : { error: { message: 'API key not valid' } }), { status }));
+
+  const genv = (over: Partial<RenderEnv> = {}) => env({ AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'cle-test', AI: undefined, ...over });
+
+  it('envoie la consigne et les trois images, et renvoie l’image produite', async () => {
+    const f = geminiOk();
+    vi.stubGlobal('fetch', f);
+    const res = await handleRender(req(body()), genv());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ image: 'UE5H', mime: 'image/png', remaining: 1 });
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toContain('/models/gemini-3.1-flash-image:generateContent');
+    expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('cle-test');
+    const sent = JSON.parse(String(init.body));
+    const parts = sent.contents[0].parts;
+    expect(parts[0].text.startsWith('Aide-moi à me projeter avec ce meuble dans cette pièce.')).toBe(true);
+    expect(parts.filter((p: { inlineData?: unknown }) => p.inlineData)).toHaveLength(3);
+    expect(sent.generationConfig.imageConfig.aspectRatio).toBe('4:3');
+    expect(sent.generationConfig.responseModalities).toContain('IMAGE');
+  });
+
+  it('modèle configurable', async () => {
+    const f = geminiOk();
+    vi.stubGlobal('fetch', f);
+    await handleRender(req(body()), genv({ GEMINI_MODEL: 'gemini-3-pro-image' }));
+    expect(String(f.mock.calls[0][0])).toContain('/models/gemini-3-pro-image:');
+  });
+
+  it('sans clé : refus, aucun appel', async () => {
+    const f = geminiOk();
+    vi.stubGlobal('fetch', f);
+    const res = await handleRender(req(body()), genv({ GEMINI_API_KEY: undefined }));
+    expect(res.status).toBe(503);
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it('les quotas s’appliquent aussi à Gemini', async () => {
+    vi.stubGlobal('fetch', geminiOk());
+    const e = genv();
+    expect((await handleRender(req(body()), e)).status).toBe(200);
+    clearLocks(e);
+    expect((await handleRender(req(body({ image: fakeJpeg(1024, 512) })), e)).status).toBe(200);
+    clearLocks(e);
+    const r = await handleRender(req(body({ image: fakeJpeg(1024, 528) })), e);
+    expect(((await r.json()) as { code: string }).code).toBe('user_quota');
+  });
+
+  it('erreur Gemini ou réponse sans image : message explicite, essai rendu', async () => {
+    vi.stubGlobal('fetch', geminiOk([], 400));
+    let res = await handleRender(req(body()), genv());
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { detail: string }).detail).toContain('API key not valid');
+
+    vi.stubGlobal('fetch', geminiOk([{ text: 'Je ne peux pas.' }]));
+    res = await handleRender(req(body({ image: fakeJpeg(1024, 512) })), genv());
+    expect(((await res.json()) as { detail: string }).detail).toContain('Je ne peux pas.');
+  });
+
+  it('prompt en français, sans texte libre du client', () => {
+    const p = buildGeminiPrompt({ type: 'bibliotheque', carcass: 'plaque-noyer', fronts: 'laque-sauge', handle: 'aucune', placement: 'niche', spec: SPEC });
+    expect(p).toContain('bibliothèque');
+    expect(p).toContain('2380 mm de large');
+    expect(p).toContain('noyer plaqué');
+    expect(p).toContain('niche');
+  });
+
+  it('choisit le format d’image le plus proche de la photo', () => {
+    expect(nearestRatio(1024, 768)).toBe('4:3');
+    expect(nearestRatio(768, 1024)).toBe('3:4');
+    expect(nearestRatio(1024, 576)).toBe('16:9');
+    expect(nearestRatio(800, 800)).toBe('1:1');
   });
 });

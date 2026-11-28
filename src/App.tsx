@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from 'react';
 import { useStore, type Step } from './store';
 import { Icon } from './components/icons';
 import { StepAgencement, StepEspace, StepFinitions, StepRecap } from './components/Steps';
+import { RenderResult, StepVisuel } from './components/StepVisuel';
 
 const Scene = lazy(() => import('./three/Scene').then((m) => ({ default: m.Scene })));
 
@@ -9,6 +10,7 @@ const STEPS: { id: Step; label: string }[] = [
   { id: 'espace', label: 'Espace' },
   { id: 'agencement', label: 'Agencement' },
   { id: 'finitions', label: 'Finitions' },
+  { id: 'visuel', label: 'Chez vous' },
   { id: 'recap', label: 'Devis' },
 ];
 
@@ -82,6 +84,7 @@ export default function App() {
             </button>
           </div>
           <p className="view-help">Glisser pour tourner · Molette pour zoomer · Cliquer pour modifier</p>
+          {step === 'visuel' && <RenderResult />}
         </section>
 
         <aside className="panel">
@@ -89,6 +92,7 @@ export default function App() {
             {step === 'espace' && <StepEspace />}
             {step === 'agencement' && <StepAgencement />}
             {step === 'finitions' && <StepFinitions />}
+            {step === 'visuel' && <StepVisuel />}
             {step === 'recap' && <StepRecap />}
           </div>
           <footer className="panel-nav">

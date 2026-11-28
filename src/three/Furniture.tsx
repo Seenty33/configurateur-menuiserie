@@ -148,7 +148,8 @@ export function Furniture() {
   }, [model]);
 
   const onPick = (e: ThreeEvent<MouseEvent>, p: Part) => {
-    if (p.column === undefined) return;
+    // En mode photo, on aligne le meuble : un clic ne doit pas changer d'étape.
+    if (p.column === undefined || step === 'visuel') return;
     e.stopPropagation();
     select(p.column, p.motion?.kind === 'door' ? null : (p.zone ?? null));
     if (step !== 'agencement') setStep('agencement');

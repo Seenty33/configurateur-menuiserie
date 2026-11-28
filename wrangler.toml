@@ -2,3 +2,24 @@
 name = "configurateur-menuiserie"
 pages_build_output_dir = "dist"
 compatibility_date = "2026-11-01"
+
+# Workers AI (allocation gratuite quotidienne). Aucune clé d'API nécessaire.
+[ai]
+binding = "AI"
+
+# Compteurs de quotas et cache des rendus. OBLIGATOIRE pour activer l'IA réelle :
+# tant que ce bloc est commenté, l'API refuse d'appeler le modèle (garde-fou).
+#   npx wrangler kv namespace create RENDER_KV
+# puis décommenter et coller l'identifiant :
+# [[kv_namespaces]]
+# binding = "RENDER_KV"
+# id = "<identifiant>"
+
+[vars]
+# "cloudflare" = Workers AI, "mock" = aucun appel IA (tests), "off" = coupé.
+AI_PROVIDER = "cloudflare"
+AI_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"
+AI_IMAGE_FIELD = "input_image_0"
+# Garde-fous de consommation (à ajuster après observation dans le tableau de bord).
+AI_DAILY_LIMIT_PER_USER = "3"
+AI_DAILY_LIMIT_GLOBAL = "30"

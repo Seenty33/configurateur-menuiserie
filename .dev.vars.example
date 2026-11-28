@@ -1,0 +1,5 @@
+# Copier en .dev.vars pour `npm run dev:api`. "mock" évite de consommer Workers AI en local.
+AI_PROVIDER=mock
+QUOTA_SALT=dev
+# Front Vite (npm run dev) qui appelle l API via le proxy
+AI_ALLOWED_ORIGINS=http://localhost:5173

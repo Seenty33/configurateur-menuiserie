@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { Column, Config, Zone } from './model/types';
 import { defaultConfig, makeColumn, makeZone, normalize, PRESETS, uid } from './model/layout';
 
-export type Step = 'espace' | 'agencement' | 'finitions' | 'recap';
+export type Step = 'espace' | 'agencement' | 'finitions' | 'visuel' | 'recap';
 export type DoorView = 'fermees' | 'ouvertes' | 'masquees';
 
 interface State {
@@ -85,7 +85,8 @@ export const useStore = create<State>((set, get) => ({
   doorView: 'fermees',
   showDims: true,
 
-  setStep: (step) => set({ step, doorView: step === 'agencement' ? 'ouvertes' : get().doorView }),
+  setStep: (step) =>
+    set({ step, doorView: step === 'agencement' ? 'ouvertes' : step === 'visuel' ? 'fermees' : get().doorView }),
   select: (column, zone = null) => set({ selected: { column, zone } }),
   setDoorView: (doorView) => set({ doorView }),
   toggleDims: () => set({ showDims: !get().showDims }),

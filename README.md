@@ -16,7 +16,7 @@ npm run build      # build de production dans dist/
 1. **Espace** : type de meuble, cotes de la niche (L × H × P), profondeur du meuble, socle, fond.
 2. **Agencement** : nombre de colonnes, largeurs (automatiques ou fixées 🔒), façade (ouvert, porte gauche/droite, double porte), modèles rapides, zones empilées (étagères, penderie, tiroirs, niche ouverte) avec hauteurs et nombre d'étagères/tiroirs. La sélection se fait sur le plan 2D, dans la liste ou par clic en 3D. Des conseils de fabrication s'affichent en direct (portée d'étagère, hauteur de penderie, tiroirs trop hauts…).
 3. **Finitions** : décor du caisson et des façades (mélaminé, bois plaqué, laqué), poignées.
-4. **Chez vous** : photo de la pièce, alignement du meuble 3D sur la photo, photomontage téléchargeable (gratuit) et rendu photoréaliste par IA (quota limité).
+4. **Chez vous** : le client envoie une photo de sa pièce et choisit l'emplacement du meuble ; l'IA compose une image du meuble installé chez lui (quota limité).
 5. **Devis** : récapitulatif, aperçu de la fiche de débit, export CSV/JSON, formulaire d'envoi à l'atelier.
 
 Annuler/rétablir : `Ctrl+Z` / `Ctrl+Maj+Z`. Le brouillon est conservé dans le navigateur.
@@ -92,7 +92,7 @@ Avec les émulateurs, lancer l'interface avec `VITE_FIREBASE_EMULATOR=true VITE_
 
 ## Rendu photoréaliste par IA
 
-Le client photographie sa pièce et aligne le meuble 3D dessus. Le **photomontage** (photo + 3D) est produit dans le navigateur, sans IA ni coût. Sur demande, ce montage est envoyé à `POST /api/render` (Worker Cloudflare, `worker/index.ts` → `server/render.ts`), qui le fait retravailler par **FLUX.2 sur Workers AI** pour obtenir une image réaliste, sans changer la pièce ni l'agencement.
+Le client envoie **une photo de sa pièce** et choisit l'emplacement du meuble (mur du fond, de gauche, de droite, ou dans la niche). L'application y joint automatiquement **un rendu 3D du meuble seul** (fond blanc, portes fermées) et **ses caractéristiques** (dimensions, colonnes, portes, tiroirs, finitions). `POST /api/render` (Worker Cloudflare, `worker/index.ts` → `server/render.ts`) transmet les deux images de référence à **FLUX.2 sur Workers AI**, qui compose une image du meuble installé dans la pièce, avec le cadrage de la photo. Le résultat s'affiche avec un comparateur avant/après.
 
 ### Garde-fous de consommation
 
@@ -106,12 +106,12 @@ Tous les garde-fous sont côté serveur, testés dans `server/render.test.ts` :
 | Plafond global | `AI_DAILY_LIMIT_GLOBAL` (30) | bloque tout le site une fois atteint |
 | Anti-rafale | 60 s | un rendu par visiteur et par minute |
 | Cache 24 h | automatique | une demande identique ne coûte rien |
-| Taille | 1,5 Mo max, JPEG 256–1024 px | images réduites dans le navigateur avant envoi |
-| Prompt imposé | catalogue | l'API ne peut pas générer autre chose qu'un meuble du catalogue |
+| Taille | 2,8 Mo max, 2 JPEG de 256 à 1024 px | images réduites dans le navigateur avant envoi |
+| Prompt imposé | catalogue + nombres bornés | l'API ne peut pas générer autre chose qu'un meuble du catalogue |
 | Origine | `AI_ALLOWED_ORIGINS` | seul le site peut appeler l'API |
-| Délai | 60 s serveur, 90 s navigateur | pas de requête qui traîne |
+| Délai | 90 s serveur, 120 s navigateur | pas de requête qui traîne |
 
-Côté navigateur : bouton bloqué pendant un rendu, consentement obligatoire, et un montage inchangé n'est pas renvoyé.
+Côté navigateur : bouton bloqué pendant une projection, consentement obligatoire, et une demande identique à la précédente n'est pas renvoyée.
 
 ### Activer l'IA (gratuit pour tester)
 
@@ -119,7 +119,7 @@ Déjà en place : les bindings `AI` et `RENDER_KV` sont déclarés dans `wrangle
 
 Workers AI inclut une allocation gratuite quotidienne. Sur l'offre Workers gratuite, une fois cette allocation épuisée, les appels échouent : il n'y a pas de facturation surprise. Ces conditions sont à confirmer sur la page de tarifs Cloudflare au moment de l'activation. Après les premiers essais, regarder la consommation réelle par image dans *Workers AI > Usage* et ajuster `AI_DAILY_LIMIT_GLOBAL`.
 
-**À vérifier au premier essai réel** : le nom du champ image de FLUX.2 (`AI_IMAGE_FIELD`, `input_image_0` par défaut) et le modèle (`AI_MODEL` : `flux-2-klein-4b`, plus économique, ou `flux-2-dev`, de meilleure qualité). Ces deux valeurs se changent dans `wrangler.toml` sans toucher au code.
+**À vérifier au premier essai réel** : le nom des champs image de FLUX.2 (`AI_IMAGE_FIELD_PREFIX`, `input_image_` par défaut, soit `input_image_0` pour la pièce et `input_image_1` pour le meuble) et le modèle (`AI_MODEL` : `flux-2-klein-4b`, plus économique, ou `flux-2-dev`, de meilleure qualité). Ces deux valeurs se changent dans `wrangler.toml` sans toucher au code.
 
 ### Développement local
 

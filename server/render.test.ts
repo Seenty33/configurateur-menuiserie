@@ -12,12 +12,18 @@ function fakeJpeg(width: number, height: number, padding = 0): string {
   return btoa(String.fromCharCode(...bytes));
 }
 
-const body = (over: Record<string, unknown> = {}) => ({
-  image: fakeJpeg(1024, 768),
+const SPEC = { width: 2380, height: 2490, depth: 600, columns: 3, doors: 6, drawers: 3, shelves: 4, rods: 3 };
+
+/** Les tests qui font varier « image » font varier la photo de la pièce. */
+const body = ({ image, ...over }: Record<string, unknown> = {}) => ({
+  room: image ?? fakeJpeg(1024, 768),
+  furniture: fakeJpeg(768, 768),
   type: 'dressing',
   carcass: 'mela-blanc',
   fronts: 'plaque-chene',
   handle: 'barre',
+  placement: 'fond',
+  spec: SPEC,
   ...over,
 });
 
@@ -106,11 +112,40 @@ describe('garde-fous du rendu IA', () => {
     expect(e.AI!.run).not.toHaveBeenCalled();
   });
 
-  it('refuse toute valeur hors catalogue (pas de prompt libre)', async () => {
+  it('refuse toute valeur hors catalogue ou hors bornes (pas de prompt libre)', async () => {
     const e = env();
     expect((await handleRender(req(body({ fronts: 'a cat riding a horse' })), e)).status).toBe(400);
-    expect((await handleRender(req(body({ prompt: 'anything' , type: 'voiture' })), e)).status).toBe(400);
-    expect(buildPrompt({ type: 'dressing', carcass: 'mela-blanc', fronts: 'plaque-noyer', handle: 'bouton' })).toContain('walnut');
+    expect((await handleRender(req(body({ prompt: 'anything', type: 'voiture' })), e)).status).toBe(400);
+    expect((await handleRender(req(body({ placement: 'on the moon' })), e)).status).toBe(400);
+    expect((await handleRender(req(body({ spec: { ...SPEC, width: 'a castle' } })), e)).status).toBe(400);
+    expect((await handleRender(req(body({ spec: { ...SPEC, columns: 500 } })), e)).status).toBe(400);
+    expect((await handleRender(req(body({ spec: { ...SPEC, depth: 600.5 } })), e)).status).toBe(400);
+    expect(e.AI!.run).not.toHaveBeenCalled();
+    const prompt = buildPrompt({ type: 'dressing', carcass: 'mela-blanc', fronts: 'plaque-noyer', handle: 'bouton', placement: 'gauche', spec: SPEC });
+    expect(prompt).toContain('walnut');
+    expect(prompt).toContain('2380 mm wide');
+    expect(prompt).toContain('left side');
+  });
+
+  it('exige les deux images valides (pièce et meuble)', async () => {
+    const e = env();
+    expect((await handleRender(req(body({ furniture: undefined })), e)).status).toBe(400);
+    expect((await handleRender(req(body({ furniture: fakeJpeg(2048, 512) })), e)).status).toBe(400);
+    expect((await handleRender(req(body({ furniture: btoa('pas un jpeg') })), e)).status).toBe(400);
+    expect(e.AI!.run).not.toHaveBeenCalled();
+  });
+
+  it('envoie les deux images au modèle, au format de la photo', async () => {
+    const e = env();
+    await handleRender(req(body()), e);
+    const [model, input] = (e.AI!.run as ReturnType<typeof vi.fn>).mock.calls[0] as [string, { multipart: { body: ReadableStream; contentType: string } }];
+    expect(model).toContain('flux-2');
+    const form = await new Response(input.multipart.body, { headers: { 'content-type': input.multipart.contentType } }).formData();
+    expect(form.get('input_image_0')).toBeInstanceOf(Blob);
+    expect(form.get('input_image_1')).toBeInstanceOf(Blob);
+    expect(form.get('width')).toBe('1024');
+    expect(form.get('height')).toBe('768');
+    expect(String(form.get('prompt'))).toContain('Image 1 is a photo of a real room');
   });
 
   it('échoue fermé sans stockage des quotas', async () => {

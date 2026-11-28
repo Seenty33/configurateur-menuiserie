@@ -1,42 +1,59 @@
 import { create } from 'zustand';
 import type { Config } from './model/types';
+import { outer } from './model/layout';
+
+export type Placement = 'fond' | 'gauche' | 'droite' | 'niche';
+
+export const PLACEMENT_LABELS: Record<Placement, string> = {
+  fond: 'Mur du fond',
+  gauche: 'Mur de gauche',
+  droite: 'Mur de droite',
+  niche: 'Dans la niche',
+};
 
 /**
- * État du « Chez vous » : photo de la pièce et rendu IA.
+ * État de l'étape « Chez vous » : photo de la pièce et projection IA.
  * Volontairement non persisté : la photo du client ne reste que dans l'onglet ouvert.
  */
 interface VisualState {
-  photo: string | null; // data URL JPEG, déjà réduite
-  /** Incrémenté pour demander à la caméra de se recadrer. */
-  recenter: number;
+  photo: string | null; // data URL JPEG, réduite pour l'affichage
+  placement: Placement;
   status: 'idle' | 'pending' | 'done' | 'error';
   message: string | null;
   before: string | null;
   after: string | null;
+  furniture: string | null; // dernière image du meuble envoyée
   remaining: number | null;
-  /** Empreinte du dernier montage envoyé, pour ne pas payer deux fois le même rendu. */
+  /** Empreinte de la dernière demande réussie, pour ne pas payer deux fois la même projection. */
   lastKey: string | null;
   setPhoto: (p: string | null) => void;
-  requestRecenter: () => void;
   set: (patch: Partial<VisualState>) => void;
 }
 
-export const useVisual = create<VisualState>((set, get) => ({
+export const useVisual = create<VisualState>((set) => ({
   photo: null,
-  recenter: 0,
+  placement: 'fond',
   status: 'idle',
   message: null,
   before: null,
   after: null,
+  furniture: null,
   remaining: null,
   lastKey: null,
-  setPhoto: (photo) => set({ photo, recenter: get().recenter + 1, status: 'idle', message: null, before: null, after: null }),
-  requestRecenter: () => set({ recenter: get().recenter + 1 }),
+  setPhoto: (photo) => set({ photo, status: 'idle', message: null, before: null, after: null }),
   set: (patch) => set(patch),
 }));
 
-/** Fonction de capture du photomontage, fournie par la scène 3D. */
+/** Capture du meuble seul (fond blanc), fournie par la scène 3D. */
 export const capture: { current: null | ((maxSide: number) => Promise<string>) } = { current: null };
+
+const loadImage = (src: string) =>
+  new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
 
 /** Réduit une photo (garde-fou : on ne manipule jamais l'original de 10 Mo). */
 export async function loadPhoto(file: File, maxSide = 1600): Promise<string> {
@@ -52,32 +69,67 @@ export async function loadPhoto(file: File, maxSide = 1600): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.85);
 }
 
+/** Met la photo au format attendu par le modèle : JPEG ≤ 1024 px, côtés multiples de 16. */
+async function toModelJpeg(dataUrl: string, maxSide = 1024): Promise<string> {
+  const img = await loadImage(dataUrl);
+  const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+  const w = Math.max(256, Math.floor((img.width * scale) / 16) * 16);
+  const h = Math.max(256, Math.floor((img.height * scale) / 16) * 16);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext('2d')!.drawImage(img, 0, 0, w, h);
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
 async function digest(text: string) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-const CLIENT_TIMEOUT_MS = 90_000;
+/** Caractéristiques transmises à l'IA (le serveur les borne et rédige lui-même le prompt). */
+export function furnitureSpec(c: Config) {
+  const o = outer(c);
+  let drawers = 0;
+  let shelves = 0;
+  let rods = 0;
+  let doors = 0;
+  for (const col of c.columns) {
+    doors += col.door === 'double' ? 2 : col.door === 'aucune' ? 0 : 1;
+    for (const z of col.zones) {
+      if (z.kind === 'tiroirs') drawers += z.drawers;
+      if (z.kind === 'etageres') shelves += z.shelves;
+      if (z.kind === 'penderie') rods++;
+    }
+    shelves += col.zones.length - 1; // tablettes fixes
+  }
+  return { width: o.width, height: o.height, depth: o.depth, columns: c.columns.length, doors, drawers, shelves, rods };
+}
 
-/** Capture le montage et demande le rendu réaliste au serveur. */
+const CLIENT_TIMEOUT_MS = 120_000;
+
+/** Envoie la photo de la pièce + l'image du meuble, et récupère la projection. */
 export async function generateRender(config: Config) {
   const v = useVisual.getState();
-  if (v.status === 'pending' || !capture.current) return;
-  const montage = await capture.current(1024);
+  if (v.status === 'pending' || !v.photo || !capture.current) return;
+  const [room, furniture] = await Promise.all([toModelJpeg(v.photo), capture.current(1024)]);
   const payload = {
-    image: montage.split(',')[1],
+    room: room.split(',')[1],
+    furniture: furniture.split(',')[1],
     type: config.type,
     carcass: config.finishes.carcass,
     fronts: config.finishes.fronts,
     handle: config.finishes.handle,
+    placement: v.placement,
+    spec: furnitureSpec(config),
   };
   const key = await digest(JSON.stringify(payload));
-  // Garde-fou client : rien n'a bougé depuis le dernier rendu réussi → on le réaffiche.
+  // Garde-fou client : rien n'a changé depuis la dernière projection réussie → on la réaffiche.
   if (key === v.lastKey && v.after) {
-    v.set({ status: 'done', message: 'Rien n’a changé depuis le dernier rendu.' });
+    v.set({ status: 'done', before: room, message: 'Rien n’a changé depuis la dernière projection.' });
     return;
   }
-  v.set({ status: 'pending', message: null, before: montage, after: null });
+  v.set({ status: 'pending', message: null, before: room, after: null, furniture });
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), CLIENT_TIMEOUT_MS);
   try {
@@ -93,10 +145,9 @@ export async function generateRender(config: Config) {
       error?: string;
       remaining?: number | null;
       mock?: boolean;
-      cached?: boolean;
     };
     if (!res.ok || !data.image) {
-      v.set({ status: 'error', message: data.error ?? 'Service de rendu indisponible.' });
+      v.set({ status: 'error', message: data.error ?? 'Service de projection indisponible.' });
       return;
     }
     v.set({
@@ -104,24 +155,14 @@ export async function generateRender(config: Config) {
       after: `data:${data.mime ?? 'image/jpeg'};base64,${data.image}`,
       remaining: data.remaining ?? v.remaining,
       lastKey: key,
-      message: data.mock ? 'Mode test : aucune IA appelée, le montage est renvoyé tel quel.' : null,
+      message: data.mock ? 'Mode test : aucune IA appelée, la photo est renvoyée telle quelle.' : null,
     });
   } catch (err) {
     v.set({
       status: 'error',
-      message: err instanceof DOMException && err.name === 'AbortError' ? 'Le rendu a pris trop de temps.' : 'Service de rendu indisponible.',
+      message: err instanceof DOMException && err.name === 'AbortError' ? 'La projection a pris trop de temps.' : 'Service de projection indisponible.',
     });
   } finally {
     clearTimeout(timer);
   }
-}
-
-/** Télécharge le photomontage brut (gratuit, sans IA). */
-export async function downloadMontage(name: string) {
-  if (!capture.current) return;
-  const url = await capture.current(1600);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${name}-montage.jpg`;
-  a.click();
 }

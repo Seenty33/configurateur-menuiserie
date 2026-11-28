@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { useStore } from '../store';
-import { downloadMontage, generateRender, loadPhoto, useVisual } from '../visual';
+import { generateRender, loadPhoto, PLACEMENT_LABELS, useVisual, type Placement } from '../visual';
 import { Icon } from './icons';
+import { Segmented } from './fields';
 
 export function StepVisuel() {
   const config = useStore((s) => s.config);
@@ -9,7 +10,6 @@ export function StepVisuel() {
   const input = useRef<HTMLInputElement>(null);
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const slug = config.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
   const onFile = async (file?: File) => {
     if (!file) return;
@@ -24,7 +24,9 @@ export function StepVisuel() {
   return (
     <div className="step">
       <h2>Chez vous</h2>
-      <p className="hint">Photographiez la pièce, placez le meuble dessus, puis obtenez un rendu réaliste.</p>
+      <p className="hint">
+        Envoyez une photo de votre pièce : l’intelligence artificielle y installe votre meuble pour vous aider à vous projeter.
+      </p>
 
       <ol className="howto">
         <li className={v.photo ? 'done' : 'current'}>
@@ -32,80 +34,95 @@ export function StepVisuel() {
             <span className="howto-num">1</span>
             <span>Photo de la pièce</span>
           </div>
-          <p className="hint">Prenez la photo de face, à hauteur d’yeux, en incluant le sol et le plafond si possible.</p>
+          <p className="hint">De face, à hauteur d’yeux, en cadrant tout le mur qui recevra le meuble, du sol au plafond.</p>
           <input ref={input} type="file" accept="image/*" capture="environment" hidden onChange={(e) => onFile(e.target.files?.[0])} />
-          <button className="btn small ghost" onClick={() => input.current?.click()}>
-            <Icon name="plus" size={16} /> {v.photo ? 'Changer de photo' : 'Ajouter une photo'}
-          </button>
+          {v.photo ? (
+            <button className="photo-thumb" onClick={() => input.current?.click()} title="Changer de photo">
+              <img src={v.photo} alt="Votre pièce" />
+              <span>Changer de photo</span>
+            </button>
+          ) : (
+            <button className="btn small ghost" onClick={() => input.current?.click()}>
+              <Icon name="plus" size={16} /> Ajouter une photo
+            </button>
+          )}
           {error && <p className="error">{error}</p>}
         </li>
 
         <li className={!v.photo ? 'todo' : 'current'}>
           <div className="howto-head">
             <span className="howto-num">2</span>
-            <span>Aligner le meuble</span>
+            <span>Emplacement du meuble</span>
           </div>
-          <ul className="tips">
-            <li><b>Glisser</b> pour pivoter le meuble</li>
-            <li><b>Clic droit</b> ou <b>deux doigts</b> pour le déplacer</li>
-            <li><b>Molette</b> ou <b>pincer</b> pour l’agrandir ou le réduire</li>
-          </ul>
-          <div className="row">
-            <button className="btn small ghost" disabled={!v.photo} onClick={v.requestRecenter}>Recentrer</button>
-            <button className="btn small ghost" disabled={!v.photo} onClick={() => downloadMontage(slug)}>
-              <Icon name="download" size={16} /> Photomontage
-            </button>
-          </div>
+          <Segmented<Placement>
+            value={v.placement}
+            options={(Object.keys(PLACEMENT_LABELS) as Placement[]).map((p) => ({ value: p, label: PLACEMENT_LABELS[p] }))}
+            onChange={(placement) => v.set({ placement })}
+          />
+          <p className="hint">
+            Le meuble tel qu’il apparaît dans la vue 3D, ses dimensions et ses finitions sont joints automatiquement à votre photo.
+          </p>
         </li>
 
         <li className={!v.photo ? 'todo' : 'current'}>
           <div className="howto-head">
             <span className="howto-num">3</span>
-            <span>Rendu réaliste <span className="badge">IA</span></span>
+            <span>Projection réaliste <span className="badge">IA</span></span>
           </div>
-          <p className="hint">
-            L’intelligence artificielle transforme le montage en photo réaliste. Le nombre de rendus est limité chaque jour.
-          </p>
           <label className="check">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            <span>J’accepte que ce montage soit envoyé à notre service de rendu. Il est conservé 24 h au maximum.</span>
+            <span>J’accepte que ma photo soit envoyée à notre service de rendu. Elle est conservée 24 h au maximum.</span>
           </label>
-          <button
-            className="btn full"
-            disabled={!v.photo || !consent || v.status === 'pending'}
-            onClick={() => generateRender(config)}
-          >
+          <button className="btn full" disabled={!v.photo || !consent || v.status === 'pending'} onClick={() => generateRender(config)}>
             {v.status === 'pending' ? (
               <>
-                <span className="spinner" /> Rendu en cours…
+                <span className="spinner" /> Projection en cours…
               </>
             ) : (
-              'Générer le rendu réaliste'
+              'Voir le meuble chez moi'
             )}
           </button>
-          {v.status === 'pending' && <p className="hint center">Comptez de 10 à 40 secondes.</p>}
-          {v.remaining !== null && <p className="hint center">{v.remaining > 0 ? `${v.remaining} rendu${v.remaining > 1 ? 's' : ''} restant${v.remaining > 1 ? 's' : ''} aujourd’hui` : 'Plus de rendu disponible aujourd’hui'}</p>}
+          {v.status === 'pending' && <p className="hint center">Comptez de 10 à 60 secondes.</p>}
+          {v.remaining !== null && (
+            <p className="hint center">
+              {v.remaining > 0
+                ? `${v.remaining} projection${v.remaining > 1 ? 's' : ''} restante${v.remaining > 1 ? 's' : ''} aujourd’hui`
+                : 'Plus de projection disponible aujourd’hui'}
+            </p>
+          )}
           {v.message && <p className={v.status === 'error' ? 'error' : 'hint'}>{v.message}</p>}
+          {v.after && v.status !== 'pending' && (
+            <button className="link" onClick={() => v.set({ status: 'done' })}>Revoir la dernière projection</button>
+          )}
         </li>
       </ol>
+      <p className="hint small-print">
+        Image indicative générée par intelligence artificielle : les cotes exactes sont relevées sur place avant fabrication.
+      </p>
     </div>
   );
 }
 
 /** Résultat affiché par-dessus la vue 3D, avec comparaison avant / après. */
 export function RenderResult() {
-  const { before, after, set } = useVisual();
+  const { before, after, furniture, status, set } = useVisual();
   const [split, setSplit] = useState(50);
   const name = useStore((s) => s.config.name).toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  if (!before || !after) return null;
+  if (!before || !after || status !== 'done') return null;
   return (
-    <div className="result" role="dialog" aria-label="Rendu réaliste">
+    <div className="result" role="dialog" aria-label="Projection réaliste">
       <div className="compare">
-        <img src={after} alt="Rendu réaliste" />
-        <img src={before} alt="Photomontage" style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }} />
+        <img src={after} alt="Projection du meuble dans la pièce" />
+        <img src={before} alt="Votre pièce" style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }} />
         <div className="compare-line" style={{ left: `${split}%` }} />
-        <span className="compare-tag left">Montage</span>
-        <span className="compare-tag right">Rendu IA</span>
+        <span className="compare-tag left">Votre pièce</span>
+        <span className="compare-tag right">Projection IA</span>
+        {furniture && (
+          <figure className="compare-ref">
+            <img src={furniture} alt="Meuble envoyé" />
+            <figcaption>Meuble envoyé</figcaption>
+          </figure>
+        )}
         <input
           className="compare-range"
           type="range"
@@ -117,10 +134,10 @@ export function RenderResult() {
         />
       </div>
       <div className="result-actions">
-        <a className="btn small" href={after} download={`${name}-rendu.jpg`}>
+        <a className="btn small" href={after} download={`${name}-projection.jpg`}>
           <Icon name="download" size={16} /> Télécharger
         </a>
-        <button className="btn small ghost light" onClick={() => set({ before: null, after: null, status: 'idle' })}>
+        <button className="btn small ghost light" onClick={() => set({ status: 'idle' })}>
           Fermer
         </button>
       </div>

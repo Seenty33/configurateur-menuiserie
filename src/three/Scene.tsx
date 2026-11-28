@@ -6,7 +6,7 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useStore } from '../store';
 import { outer } from '../model/layout';
 import { Furniture } from './Furniture';
-import { capture, useVisual } from '../visual';
+import { capture } from '../visual';
 
 const S = 0.001;
 
@@ -18,7 +18,7 @@ function Room() {
   const wall = 0.12;
   const wallColor = '#fbfbfa';
   return (
-    <group>
+    <group name="room">
       {/* Sol */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 1.5]} receiveShadow>
         <planeGeometry args={[W + 6, 6]} />
@@ -107,7 +107,6 @@ function LabelOverlay() {
 function CameraRig({ controls }: { controls: React.RefObject<OrbitControlsImpl | null> }) {
   const { camera, size } = useThree();
   const { width, height } = useStore((s) => s.config.niche);
-  const recenter = useVisual((s) => s.recenter);
   const aspect = size.width / Math.max(1, size.height);
   useEffect(() => {
     const W = width * S + 0.6; // marge pour les cotes
@@ -117,80 +116,66 @@ function CameraRig({ controls }: { controls: React.RefObject<OrbitControlsImpl |
     camera.position.set(dist * 0.18, H * 0.55, dist);
     controls.current?.target.set(0, (height * S) / 2, 0.3);
     controls.current?.update();
-  }, [width, height, aspect, camera, controls, recenter]);
+  }, [width, height, aspect, camera, controls]);
   return null;
 }
 
-/** Ombre portée seule, pour poser le meuble sur la photo. */
-function ShadowFloor() {
-  return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.001, 1]} receiveShadow>
-      <planeGeometry args={[12, 12]} />
-      <shadowMaterial opacity={0.28} />
-    </mesh>
-  );
-}
-
-const loadImage = (src: string) =>
-  new Promise<HTMLImageElement>((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
-
 /**
- * Fournit la capture du photomontage : photo recadrée comme à l'écran (cover)
- * + rendu 3D par-dessus. Dimensions multiples de 16, côté max `maxSide`.
+ * Capture « studio » du meuble pour l'IA : pièce masquée, fond blanc, caméra de
+ * face légèrement de trois quarts. Dimensions multiples de 16, côté max `maxSide`.
  */
-function Capturer({ photo }: { photo: string | null }) {
-  const { gl, scene, camera, size } = useThree();
+function Capturer() {
+  const { gl, scene, size } = useThree();
+  const config = useStore((s) => s.config);
   useEffect(() => {
     capture.current = async (maxSide) => {
-      const scale = Math.min(maxSide / Math.max(size.width, size.height), 4);
-      const W = Math.max(256, Math.floor((size.width * scale) / 16) * 16);
-      const H = Math.max(256, Math.floor((size.height * scale) / 16) * 16);
-      const canvas = document.createElement('canvas');
-      canvas.width = W;
-      canvas.height = H;
-      const ctx = canvas.getContext('2d')!;
-      ctx.fillStyle = '#f6f6f4';
-      ctx.fillRect(0, 0, W, H);
-      if (photo) {
-        const img = await loadImage(photo);
-        const k = Math.max(W / img.width, H / img.height);
-        const dw = img.width * k;
-        const dh = img.height * k;
-        ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
-      }
+      const o = outer(config);
+      const W = o.width * S;
+      const H = o.height * S;
+      const D = o.depth * S;
+      const aspect = size.width / Math.max(1, size.height);
+      const cam = new THREE.PerspectiveCamera(30, aspect, 0.05, 60);
+      const tan = Math.tan(THREE.MathUtils.degToRad(15));
+      const dist = Math.max(H / 2 / tan, W / 2 / (tan * aspect)) * 1.15 + D / 2;
+      cam.position.set(dist * 0.22, H * 0.55, D / 2 + dist);
+      cam.lookAt(0, H / 2, D / 2);
+
+      const room = scene.getObjectByName('room');
+      const background = scene.background;
+      if (room) room.visible = false;
+      scene.background = new THREE.Color('#ffffff');
       // Rendu immédiatement suivi de la copie : pas besoin de preserveDrawingBuffer.
-      gl.render(scene, camera);
-      ctx.drawImage(gl.domElement, 0, 0, W, H);
-      return canvas.toDataURL('image/jpeg', 0.85);
+      gl.render(scene, cam);
+      const scale = Math.min(maxSide / Math.max(size.width, size.height), 4);
+      const cw = Math.max(256, Math.floor((size.width * scale) / 16) * 16);
+      const ch = Math.max(256, Math.floor((size.height * scale) / 16) * 16);
+      const canvas = document.createElement('canvas');
+      canvas.width = cw;
+      canvas.height = ch;
+      canvas.getContext('2d')!.drawImage(gl.domElement, 0, 0, cw, ch);
+      if (room) room.visible = true;
+      scene.background = background;
+      return canvas.toDataURL('image/jpeg', 0.9);
     };
     return () => {
       capture.current = null;
     };
-  }, [gl, scene, camera, size, photo]);
+  }, [gl, scene, size, config]);
   return null;
 }
 
 export function Scene() {
-  const step = useStore((s) => s.step);
-  const photo = useVisual((s) => s.photo);
-  const photoMode = step === 'visuel' && !!photo;
   const controls = useRef<OrbitControlsImpl | null>(null);
   const select = useStore((s) => s.select);
   return (
     <>
-    {photoMode && <div className="photo-bg" style={{ backgroundImage: `url(${photo})` }} />}
     <Canvas
       shadows
       dpr={[1, 2]}
       camera={{ fov: 40, near: 0.05, far: 60, position: [1, 1.6, 4.5] }}
       onPointerMissed={() => select(useStore.getState().selected.column, null)}
     >
-      {!photoMode && <color attach="background" args={['#f6f6f4']} />}
+      <color attach="background" args={['#f6f6f4']} />
       <hemisphereLight args={['#ffffff', '#e2e1dd', 1.25]} />
       <ambientLight intensity={0.35} />
       <directionalLight
@@ -205,10 +190,10 @@ export function Scene() {
         shadow-bias={-0.0004}
       />
       <directionalLight position={[-3, 2, 3]} intensity={0.45} />
-      {photoMode ? <ShadowFloor /> : <Room />}
+      <Room />
       <Furniture />
-      {!photoMode && <LabelProjector />}
-      <Capturer photo={photoMode ? photo : null} />
+      <LabelProjector />
+      <Capturer />
       <OrbitControls
         ref={controls}
         makeDefault
@@ -216,12 +201,12 @@ export function Scene() {
         minDistance={0.8}
         maxDistance={15}
         maxPolarAngle={Math.PI / 2 - 0.02}
-        minAzimuthAngle={photoMode ? -Infinity : -Math.PI / 2.2}
-        maxAzimuthAngle={photoMode ? Infinity : Math.PI / 2.2}
+        minAzimuthAngle={-Math.PI / 2.2}
+        maxAzimuthAngle={Math.PI / 2.2}
       />
       <CameraRig controls={controls} />
     </Canvas>
-    {!photoMode && <LabelOverlay />}
+    <LabelOverlay />
     </>
   );
 }

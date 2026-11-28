@@ -30,7 +30,8 @@ enabled = true
 # "cloudflare" = Workers AI, "mock" = aucun appel IA (tests), "off" = coupé.
 AI_PROVIDER = "cloudflare"
 AI_MODEL = "@cf/black-forest-labs/flux-2-klein-4b"
-AI_IMAGE_FIELD = "input_image_0"
+# Champs des images de référence : input_image_0 (pièce), input_image_1 (meuble).
+AI_IMAGE_FIELD_PREFIX = "input_image_"
 # Garde-fous de consommation (à ajuster après observation dans le tableau de bord).
 AI_DAILY_LIMIT_PER_USER = "3"
 AI_DAILY_LIMIT_GLOBAL = "30"

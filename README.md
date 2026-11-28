@@ -38,7 +38,7 @@ src/
   visual.ts         photo, capture du photomontage, appel du rendu IA
   store.ts          état global (zustand) + historique
 server/render.ts    service de rendu IA et garde-fous (testé)
-functions/api/      Cloudflare Pages Functions
+worker/index.ts     Worker Cloudflare : site statique + routes /api/*
 ```
 
 **Principe clé** : la vue 3D et la fiche de débit sont générées à partir de la **même liste de pièces** (`buildModel`). Ce que le client voit est exactement ce que l'atelier découpe.
@@ -55,7 +55,7 @@ Les projets envoyés sont stockés dans la collection `configurations` (`config`
 
 ## Rendu photoréaliste par IA
 
-Le client photographie sa pièce et aligne le meuble 3D dessus. Le **photomontage** (photo + 3D) est produit dans le navigateur, sans IA ni coût. Sur demande, ce montage est envoyé à `POST /api/render` (Cloudflare Pages Function, `functions/api/render.ts` → `server/render.ts`), qui le fait retravailler par **FLUX.2 sur Workers AI** pour obtenir une image réaliste, sans changer la pièce ni l'agencement.
+Le client photographie sa pièce et aligne le meuble 3D dessus. Le **photomontage** (photo + 3D) est produit dans le navigateur, sans IA ni coût. Sur demande, ce montage est envoyé à `POST /api/render` (Worker Cloudflare, `worker/index.ts` → `server/render.ts`), qui le fait retravailler par **FLUX.2 sur Workers AI** pour obtenir une image réaliste, sans changer la pièce ni l'agencement.
 
 ### Garde-fous de consommation
 
@@ -78,10 +78,7 @@ Côté navigateur : bouton bloqué pendant un rendu, consentement obligatoire, e
 
 ### Activer l'IA (gratuit pour tester)
 
-1. `npx wrangler login`
-2. `npx wrangler kv namespace create RENDER_KV`, puis décommenter le bloc `[[kv_namespaces]]` de `wrangler.toml` avec l'identifiant obtenu (ou ajouter le binding dans le tableau de bord Pages).
-3. Définir un sel secret : `npx wrangler pages secret put QUOTA_SALT`.
-4. Déployer. Le binding `AI` est déjà déclaré dans `wrangler.toml`.
+Déjà en place : les bindings `AI` et `RENDER_KV` sont déclarés dans `wrangler.toml`. Il reste seulement à définir le secret `QUOTA_SALT` dans le tableau de bord (Worker → Settings → Variables and Secrets → type Secret).
 
 Workers AI inclut une allocation gratuite quotidienne. Sur l'offre Workers gratuite, une fois cette allocation épuisée, les appels échouent : il n'y a pas de facturation surprise. Ces conditions sont à confirmer sur la page de tarifs Cloudflare au moment de l'activation. Après les premiers essais, regarder la consommation réelle par image dans *Workers AI > Usage* et ajuster `AI_DAILY_LIMIT_GLOBAL`.
 
@@ -91,21 +88,25 @@ Workers AI inclut une allocation gratuite quotidienne. Sur l'offre Workers gratu
 
 ```bash
 cp .dev.vars.example .dev.vars   # AI_PROVIDER=mock : aucun appel IA
-npm run dev:api                  # fonctions sur :8788 (nécessite wrangler login)
+npm run dev:api                  # Worker sur :8788 (nécessite wrangler login)
 npm run dev                      # interface sur :5173, /api relayé vers :8788
 ```
 
 ### Passer à une version payante plus tard
 
-`server/render.ts` isole l'appel au modèle dans `runProvider`. Pour un modèle tiers (Gemini, FLUX Kontext via fal.ai ou Replicate…), ajouter une branche dans cette fonction avec sa clé (`wrangler pages secret put`). Tous les garde-fous restent actifs tels quels. Il est aussi conseillé d'ajouter :
+`server/render.ts` isole l'appel au modèle dans `runProvider`. Pour un modèle tiers (Gemini, FLUX Kontext via fal.ai ou Replicate…), ajouter une branche dans cette fonction avec sa clé (`wrangler secret put`). Tous les garde-fous restent actifs tels quels. Il est aussi conseillé d'ajouter :
 - **Cloudflare AI Gateway** : journal des coûts, limite de débit et cache supplémentaires, sans changer le code.
 - **Turnstile** : protection anti-robots gratuite sur le bouton de rendu.
 - Un plafond de dépenses chez le fournisseur choisi.
 
-## Déploiement Cloudflare Pages
+## Déploiement Cloudflare (Workers)
 
-- **Via Git (recommandé)** : dans Cloudflare > Workers & Pages > Créer > Pages > connecter le dépôt. Commande de build `npm run build`, dossier de sortie `dist`. Ajouter les variables `VITE_FIREBASE_*` dans les paramètres du projet Pages.
-- **En ligne de commande** : `npx wrangler login` puis `npm run deploy`.
+L'application est un **Worker avec fichiers statiques** (`wrangler.toml`) : le site (`dist/`) est servi directement, et seules les routes `/api/*` exécutent `worker/index.ts`.
+
+- **Automatique** : le Worker est relié au dépôt GitHub (Workers Builds). Chaque push sur `main` lance `npm run build` puis `npx wrangler deploy`.
+- **À la main** : `npx wrangler login` puis `npm run deploy`.
+
+Les variables non secrètes sont dans `[vars]` de `wrangler.toml`, qui fait foi : une valeur modifiée dans le tableau de bord est écrasée au déploiement suivant. Les **secrets** (`QUOTA_SALT`) se gèrent dans le tableau de bord et sont conservés. Pour Firebase, les variables `VITE_FIREBASE_*` doivent être disponibles **au moment du build** (Settings → Build → Variables).
 
 ## Feuille de route
 

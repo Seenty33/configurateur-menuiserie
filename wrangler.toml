@@ -1,7 +1,17 @@
-# Déploiement Cloudflare Pages : `npm run deploy` (nécessite `npx wrangler login`)
+# Worker Cloudflare (site statique + API de rendu IA).
+# Déploiement automatique à chaque push sur main (Workers Builds),
+# ou à la main : `npx wrangler login` puis `npm run deploy`.
 name = "configurateur-menuiserie"
-pages_build_output_dir = "dist"
+main = "worker/index.ts"
 compatibility_date = "2026-11-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+# Application d'une seule page : toute URL inconnue renvoie index.html.
+not_found_handling = "single-page-application"
+# Seule l'API exécute le script ; le site est servi directement (gratuit et rapide).
+run_worker_first = ["/api/*"]
 
 # Workers AI (allocation gratuite quotidienne). Aucune clé d'API nécessaire.
 [ai]
@@ -12,6 +22,9 @@ binding = "AI"
 [[kv_namespaces]]
 binding = "RENDER_KV"
 id = "bee7ccf069144b09916af96c6e806629"
+
+[observability]
+enabled = true
 
 [vars]
 # "cloudflare" = Workers AI, "mock" = aucun appel IA (tests), "off" = coupé.

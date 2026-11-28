@@ -5,11 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && tsc -p functions/tsconfig.json && vite build",
+    "build": "tsc -b && tsc -p worker/tsconfig.json && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "deploy": "npm run build && wrangler pages deploy dist",
-    "dev:api": "vite build && wrangler pages dev dist --port 8788"
+    "deploy": "npm run build && wrangler deploy",
+    "dev:api": "vite build && wrangler dev --port 8788"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",

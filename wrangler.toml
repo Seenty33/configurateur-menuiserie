@@ -1,0 +1,4 @@
+# Déploiement Cloudflare Pages : `npm run deploy` (nécessite `npx wrangler login`)
+name = "configurateur-menuiserie"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-11-01"

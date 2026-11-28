@@ -192,7 +192,9 @@ describe('garde-fous du rendu IA', () => {
 
   it('en cas d’erreur IA, le visiteur récupère son essai', async () => {
     const e = env({ AI: aiMock(true) });
-    expect((await handleRender(req(body()), e)).status).toBe(502);
+    const res = await handleRender(req(body()), e);
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { detail: string }).detail).toBe('boom');
     const s = (e.RENDER_KV as ReturnType<typeof memoryKV>).store;
     const userKey = [...s.keys()].find((k) => k.includes(':u:'))!;
     expect(s.get(userKey)).toBe('0');

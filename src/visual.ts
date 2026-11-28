@@ -111,25 +111,40 @@ const CLIENT_TIMEOUT_MS = 120_000;
 /** Envoie la photo de la pièce + l'image du meuble, et récupère la projection. */
 export async function generateRender(config: Config) {
   const v = useVisual.getState();
-  if (v.status === 'pending' || !v.photo || !capture.current) return;
-  const [room, furniture] = await Promise.all([toModelJpeg(v.photo), capture.current(1024)]);
-  const payload = {
-    room: room.split(',')[1],
-    furniture: furniture.split(',')[1],
-    type: config.type,
-    carcass: config.finishes.carcass,
-    fronts: config.finishes.fronts,
-    handle: config.finishes.handle,
-    placement: v.placement,
-    spec: furnitureSpec(config),
-  };
-  const key = await digest(JSON.stringify(payload));
+  if (v.status === 'pending') return;
+  if (!v.photo) return v.set({ status: 'error', message: 'Ajoutez d’abord une photo de votre pièce.' });
+  if (!capture.current) return v.set({ status: 'error', message: 'La vue 3D n’est pas encore prête, réessayez dans un instant.' });
+  v.set({ status: 'pending', message: 'Préparation des images…', after: null });
+
+  let room: string;
+  let furniture: string;
+  let payload: Record<string, unknown>;
+  let key: string;
+  try {
+    [room, furniture] = await Promise.all([toModelJpeg(v.photo), capture.current(1024)]);
+    payload = {
+      room: room.split(',')[1],
+      furniture: furniture.split(',')[1],
+      type: config.type,
+      carcass: config.finishes.carcass,
+      fronts: config.finishes.fronts,
+      handle: config.finishes.handle,
+      placement: v.placement,
+      spec: furnitureSpec(config),
+    };
+    key = await digest(JSON.stringify(payload));
+  } catch (err) {
+    console.error('Préparation de la projection', err);
+    return v.set({ status: 'error', message: `Impossible de préparer les images (${err instanceof Error ? err.message : String(err)}).` });
+  }
+
   // Garde-fou client : rien n'a changé depuis la dernière projection réussie → on la réaffiche.
-  if (key === v.lastKey && v.after) {
+  const last = useVisual.getState();
+  if (key === last.lastKey && last.after) {
     v.set({ status: 'done', before: room, message: 'Rien n’a changé depuis la dernière projection.' });
     return;
   }
-  v.set({ status: 'pending', message: null, before: room, after: null, furniture });
+  v.set({ message: 'Envoi à l’intelligence artificielle…', before: room, furniture });
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), CLIENT_TIMEOUT_MS);
   try {
@@ -143,11 +158,17 @@ export async function generateRender(config: Config) {
       image?: string;
       mime?: string;
       error?: string;
+      code?: string;
+      detail?: string;
       remaining?: number | null;
       mock?: boolean;
     };
     if (!res.ok || !data.image) {
-      v.set({ status: 'error', message: data.error ?? 'Service de projection indisponible.' });
+      console.error('Projection refusée', res.status, data);
+      v.set({
+        status: 'error',
+        message: `${data.error ?? 'Service de projection indisponible.'} (code ${data.code ?? `HTTP ${res.status}`}${data.detail ? ` : ${data.detail}` : ''})`,
+      });
       return;
     }
     v.set({
@@ -158,9 +179,13 @@ export async function generateRender(config: Config) {
       message: data.mock ? 'Mode test : aucune IA appelée, la photo est renvoyée telle quelle.' : null,
     });
   } catch (err) {
+    console.error('Projection', err);
     v.set({
       status: 'error',
-      message: err instanceof DOMException && err.name === 'AbortError' ? 'La projection a pris trop de temps.' : 'Service de projection indisponible.',
+      message:
+        err instanceof DOMException && err.name === 'AbortError'
+          ? 'La projection a pris trop de temps.'
+          : `Service de projection injoignable (${err instanceof Error ? err.message : String(err)}).`,
     });
   } finally {
     clearTimeout(timer);

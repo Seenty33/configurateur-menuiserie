@@ -410,6 +410,9 @@ export async function handleRender(req: Request, env: RenderEnv): Promise<Respon
     // Le visiteur récupère son essai ; le compteur global reste prudent.
     if (kv) await kv.put(userKey, String(used), { expirationTtl: RENDER_LIMITS.counterTtl });
     console.error('render error', err);
-    return fail(err instanceof Error && err.message === 'timeout' ? 'timeout' : 'ai_error');
+    if (err instanceof Error && err.message === 'timeout') return fail('timeout');
+    // Raison technique courte (message du modèle), pour diagnostiquer sans fouiller les journaux.
+    const detail = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').slice(0, 300);
+    return json({ error: MESSAGES.ai_error, code: 'ai_error', detail }, STATUS.ai_error);
   }
 }

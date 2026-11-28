@@ -90,7 +90,7 @@ export function StepVisuel() {
                 : 'Plus de projection disponible aujourd’hui'}
             </p>
           )}
-          {v.message && <p className={v.status === 'error' ? 'error' : 'hint'}>{v.message}</p>}
+          {v.message && v.status !== 'pending' && <p className={v.status === 'error' ? 'error' : 'hint'}>{v.message}</p>}
           {v.after && v.status !== 'pending' && (
             <button className="link" onClick={() => v.set({ status: 'done' })}>Revoir la dernière projection</button>
           )}
@@ -105,9 +105,23 @@ export function StepVisuel() {
 
 /** Résultat affiché par-dessus la vue 3D, avec comparaison avant / après. */
 export function RenderResult() {
-  const { before, after, furniture, status, set } = useVisual();
+  const { before, after, furniture, status, message, set } = useVisual();
   const [split, setSplit] = useState(50);
   const name = useStore((s) => s.config.name).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  // Toujours un retour visible au centre de la vue, quelle que soit la position du panneau.
+  if (status === 'pending' || status === 'error') {
+    return (
+      <div className={`render-status ${status}`} role="status" aria-live="polite">
+        {status === 'pending' ? <span className="spinner" /> : <Icon name="alert" size={18} />}
+        <span>{status === 'pending' ? message ?? 'Projection en cours…' : message}</span>
+        {status === 'error' && (
+          <button className="icon-btn" aria-label="Fermer" onClick={() => set({ status: 'idle', message: null })}>
+            ✕
+          </button>
+        )}
+      </div>
+    );
+  }
   if (!before || !after || status !== 'done') return null;
   return (
     <div className="result" role="dialog" aria-label="Projection réaliste">

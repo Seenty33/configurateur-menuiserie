@@ -7,12 +7,12 @@
  * Les variables VITE_FIREBASE_* (fichier .env.local) ont priorité si elles existent.
  */
 const PUBLIC_CONFIG = {
-  apiKey: '',
-  authDomain: '',
-  projectId: '',
-  storageBucket: '',
-  messagingSenderId: '',
-  appId: '',
+  apiKey: 'AIzaSyD5TzrLy12fz8xB9aHSULXb2aX5L_HFiDM',
+  authDomain: 'configurateur-menuiserie.firebaseapp.com',
+  projectId: 'configurateur-menuiserie',
+  storageBucket: 'configurateur-menuiserie.firebasestorage.app',
+  messagingSenderId: '556320921499',
+  appId: '1:556320921499:web:1e6650ef77cbdecca2733e',
 };
 
 const env = import.meta.env;
